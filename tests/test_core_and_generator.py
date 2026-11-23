@@ -159,3 +159,21 @@ def test_the_target_may_lie_where_the_ugv_cannot_confirm_it():
     outside = [rc for rc in cells if not off.meta["confirmable_mask"][rc]]
     assert outside and len(outside) < len(cells)
     assert all(on.meta["confirmable_mask"][on.grid.world_to_cell(*resample_target(on, rng).target_xy)] for _ in range(50))
+
+
+def test_a_road_backbone_reaches_the_whole_map_without_towns_and_towns_sit_on_its_hubs():
+    from scipy.spatial import cKDTree
+    from marsupial_search.sim.generator import _backbone_hubs
+    X, Y = np.meshgrid(np.arange(50, 5000, 100), np.arange(50, 5000, 100))
+    cells = np.stack([X.ravel(), Y.ravel()], 1)
+    cfg = ScenarioConfig(n_urban=0, seed=6)  # without a backbone, its roads leave the west of the map empty
+    near = {layout: cKDTree(generate_scenario(dataclasses.replace(cfg, road_layout=layout)).graphs[RobotType.UGV]
+                            .positions).query(cells)[0] <= 500 for layout in ("towns", "backbone")}
+    west = cells[:, 0] < 2500
+    assert near["towns"][west].mean() < 0.5 and near["backbone"][west].mean() > 0.8 and near["backbone"].mean() > 0.8
+    cfg = dataclasses.replace(cfg, n_urban=3, road_layout="backbone")
+    sc = generate_scenario(cfg)
+    hubs = _backbone_hubs(cfg, np.random.default_rng([cfg.seed, 5]))
+    assert all(np.linalg.norm(hubs - c["center"], axis=1).min() < 1e-9 for c in sc.meta["cities"])
+    with pytest.raises(ValueError, match="road_layout"):
+        generate_scenario(dataclasses.replace(cfg, road_layout="highways"))

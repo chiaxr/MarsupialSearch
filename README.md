@@ -326,7 +326,18 @@ all remaining ground, and the UGV cannot drive on it. The `large` map has 25 m c
 (rotated street grids, 100 m blocks), highways joining the towns, and rural roads (a
 relative-neighbourhood graph). Rural roads stay out of smoothed "roadless" regions
 (`roadless_fraction`, 30 % of the map) that only highways cross. These leave large stretches of
-vegetation that the UGV can't get close to.
+vegetation that the UGV can't get close to. Rural roads that no highway or street reaches are
+dropped (only the largest connected road network is kept), so with fewer than two towns, and so
+no highways, the roads often cover only part of the map.
+
+With `road_layout: backbone` (default `towns`), the highways come first: `backbone_hubs` (8) hubs
+at least `backbone_min_spacing_m` (1200 m) apart, joined by a minimum spanning tree, plus each
+Delaunay edge not in it (up to 1.5 times the tree's longest link) with chance
+`backbone_loop_prob` (0.3), and `backbone_exits` (3) roads from the map edge to the nearest hub.
+Towns then sit on hubs (where one has room; otherwise anywhere, joined to the backbone), and
+rural roads join the backbone. On the large map without towns, the backbone puts 90 % of the map
+within 500 m of a road, against 66 % without it (the emptiest quadrant: 87 % against 53 %; map
+seeds 0–9). The backbone has its own random stream.
 
 #### Prior: lightweight LMPath proxy
 
@@ -362,6 +373,8 @@ from the true roads (`Scenario.road_mismatch`, a `MapMismatch`), in two ways:
 | `road_unmapped_fraction` | 0 | about this share of road nodes is missing from the map: whole stretches of road between junctions, or out to a dead end |
 | `road_blocked_fraction` | 0 | this share of mapped road nodes cannot be traversed |
 | `road_cutoff_fraction` | 0 | blocked nodes may cut off up to this share of the road nodes from the rest (a bridge out, a closed valley) |
+| `road_unmapped_mode` | `spread` | how the map stays connected: `spread` leaves off random stretches the map can do without (up to about 45 % of the nodes); `grow` maps one network grown from a junction (any share) |
+| `target_confirmable_roads` | `mapped` | `all`: the target is placed within UGV sensor range of any road the UGV can reach on the true network, mapped or not |
 
 Both are off by default, and the [results](#34-results) are without them;
 `configs/small_car_mismatch.yaml` turns them on (10 % missing, 5 % blocked). They are drawn
@@ -376,7 +389,16 @@ can differ (it must be a mapped node that is not blocked, and the mapped nodes a
   on the ground (`configs/small_car_cutoff.yaml`: 10 %). The UGV starts in the largest part.
 * **The target is always reachable.** It is placed within UGV sensor range of a *mapped*
   road the UGV can reach from its start without passing a blocked node, so a mission can end
-  without the team ever finding a missing road.
+  without the team ever finding a missing road. With `target_confirmable_roads: all`, of any
+  road it can reach on the true network: the target may then be by a missing road only.
+* **Mostly unknown roads.** Leaving off only stretches the map can do without stops at about
+  45 % of the nodes. With `road_unmapped_mode: grow`, the map is instead one network grown from
+  a random junction, a whole stretch at a time (each picked at random among those that start at
+  a mapped node; with occlusion, less often the more trees cover it) until it holds
+  `1 - road_unmapped_fraction` of the nodes; the rest is missing. `configs/large_car_unmapped.yaml`
+  uses it with `target_confirmable_roads: all` on the large map without towns and with a road
+  backbone (`road_layout: backbone`, about 94 % vegetation): 66–70 % of the road nodes are
+  missing on map seeds 0–9, and on 7 of them the target is out of UGV range of every mapped road.
 * **Robots find mismatches by looking.** A robot's sensor finds a blocked node or a missing
   road node once it is in range (UGV 55 m, UAV 60 m; road nodes are at most 55 m apart, so the
   UGV sees a blocked node from the node before it). Each robot gets a `TraversabilityUpdate` the

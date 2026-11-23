@@ -272,11 +272,17 @@ scenario:
   highway_point_spacing_m: 100.0     # highway polyline point spacing
   highway_wiggle_m: 150.0            # highway curvature amplitude
   road_merge_m: 20.0                 # road nodes closer than this are merged
+  road_layout: towns                 # towns: highways join the towns | backbone: a highway network laid across the map first, towns on its hubs
+  backbone_hubs: 8                   # backbone: hubs inside the map ...
+  backbone_min_spacing_m: 1200.0     # ... at least this far apart
+  backbone_exits: 3                  # backbone: roads off the map edge, each to the nearest hub
+  backbone_loop_prob: 0.3            # backbone: chance of each extra link that closes a loop
   road_node_spacing_m: null          # long road edges are split into nodes this far apart (null: the UGV sensor range)
   # road-map mismatch (README §1.6): the robots are given a road map that differs from the roads
   road_unmapped_fraction: 0.0        # share of road nodes missing from the map (whole stretches of road)
   road_blocked_fraction: 0.0         # share of mapped road nodes that cannot be traversed
   road_cutoff_fraction: 0.0          # blocked nodes may cut off at most this share of the road nodes from the rest (0: never)
+  road_unmapped_mode: spread         # the map stays connected: random stretches left off (up to about 0.45) | grow: the mapped roads grown from a junction (any share)
   # UAV grid
   # occlusion (README §1.3): what hides the target and the roads from the sensors
   occlusion: false                   # true: tree cover and street canyons (below) set what each look can see
@@ -304,6 +310,7 @@ scenario:
   target_object: hiker               # car | building | hiker (default: car)
   prior_labels: null                 # label names that override target_object's (road, urban, vegetation, road_near_vegetation, vegetation_near_road_node)
   target_ugv_confirmable: true       # the target lies within UGV sensor range of the roads it can reach (false: anywhere, e.g. where blockages cut the road off)
+  target_confirmable_roads: mapped   # ... of which roads: mapped (without blocked nodes) | all (any it can reach on the true network, mapped or not)
   prior_segmentation_error: 0.1      # share of label area mislabelled (half missed, half spurious)
   prior_error_blob_m: 75.0           # spatial scale of the mislabelling
   prior_mask_blur_m: 25.0            # blur of the label masks

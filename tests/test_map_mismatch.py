@@ -109,6 +109,23 @@ def test_blocked_nodes_cut_off_no_more_than_road_cutoff_fraction(seed):
     assert np.hypot(*(pts - sc.target_xy).T).min() <= sc.robots["ugv0"].sensor.range_m
 
 
+@pytest.mark.parametrize("seed", [0, 1])
+def test_a_grown_map_stays_connected_and_the_target_may_be_by_a_missing_road(seed):
+    base = dataclasses.replace(small(seed), road_unmapped_fraction=0.7, target_object="car")
+    assert generate_scenario(base).meta["road_unmapped_nodes"] < 0.6 * generate_scenario(base).true_road().n_nodes
+    sc = generate_scenario(dataclasses.replace(base, road_unmapped_mode="grow", target_confirmable_roads="all"))
+    prior, true_road = sc.graphs[RobotType.UGV], sc.true_road()
+    assert 0.6 <= len(sc.road_mismatch.new_nodes) / true_road.n_nodes <= 0.72
+    assert prior.n_components() == 1 and true_road.n_components() == 1
+    # The target is within UGV sensor range of a true road (here, maybe only a missing one).
+    pts = np.concatenate([np.linspace(true_road.positions[a], true_road.positions[b], 20) for a, b in true_road.edges])
+    assert np.hypot(*(pts - sc.target_xy).T).min() <= sc.robots["ugv0"].sensor.range_m
+    with pytest.raises(ValueError, match="target_confirmable_roads"):
+        generate_scenario(dataclasses.replace(base, target_confirmable_roads="true"))
+    with pytest.raises(ValueError, match="road_unmapped_mode"):
+        generate_scenario(dataclasses.replace(base, road_unmapped_mode="grown"))
+
+
 def test_some_maps_get_cut_off_regions():
     cut = [generate_scenario(dataclasses.replace(small(s), road_blocked_fraction=0.05, road_cutoff_fraction=0.1))
            .meta["road_cutoff_nodes"] for s in range(4)]

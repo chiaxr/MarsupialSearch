@@ -3,11 +3,16 @@
 Terrain has three classes: URBAN, ROAD and VEGETATION (everything else, which the
 UGV cannot drive on). Construction order:
 
-1. Urban areas: rotated rectangles, each with a jittered street grid.
+0. With ``road_layout="backbone"``, a highway backbone across the map: hubs joined by a
+   minimum spanning tree plus some loops, and a few roads off the map edge (its own random
+   stream).
+1. Urban areas: rotated rectangles, each with a jittered street grid (with a backbone, on
+   its hubs where they have room).
 2. Roadless regions: smoothed noise thresholded to ``roadless_fraction`` of the map,
    kept clear of urban areas. Only highways cross them, so they become large
    stretches of vegetation that a UGV cannot get close to.
-3. Highways: a minimum spanning tree between urban centres.
+3. Highways: the backbone, or (``road_layout="towns"``) a minimum spanning tree between
+   urban centres, none with fewer than two towns.
 4. Rural roads: random points outside towns and roadless regions, joined by a
    relative-neighbourhood graph (plus some Gabriel edges for loops).
 5. Merge near-duplicate nodes, subdivide long edges, keep the largest component,
@@ -19,7 +24,9 @@ UGV cannot drive on). Construction order:
 7. Optionally, a prior road map that differs from the true network (``MapMismatch``):
    stretches of road missing from the map (``road_unmapped_fraction``) and road nodes that
    cannot be traversed (``road_blocked_fraction``). The robots are given the prior map. With
-   ``occlusion``, roads under trees are more likely to be missing from it.
+   ``occlusion``, roads under trees are more likely to be missing from it. The map stays
+   connected (``road_unmapped_mode``: the stretches left off are spread over the network, or
+   the mapped roads are one network grown from a junction).
 8. Optionally (``false_alarms``), what a UAV flying high mistakes for the target
    (:class:`~.false_alarms.FalseAlarms`, the simulator's only): transient clutter
    (``clutter_per_km2``) and decoys placed at random (``decoys_per_km2``), both weighted per
@@ -53,7 +60,9 @@ The ground-truth target is placed uniformly at random on the *true* label cells
 (not the degraded prior), restricted to cells a UGV can get within sensor range of
 (otherwise the mission could never terminate). With a road-map mismatch, that is from a
 mapped road the UGV can reach from its start without blocked nodes, so a mission can end
-without the team finding any missing road. The prior (either model) is built from the road
+without the team finding any missing road; with ``target_confirmable_roads="all"``, from any
+road it can reach on the true network, so the target may be by a road missing from the map
+and only found by driving it. The prior (either model) is built from the road
 map the robots are given: roads missing from it look like vegetation, there and in the
 terrain the robots get (``Scenario.map_terrain``), though the target may be on one.
 """
@@ -148,11 +157,23 @@ class ScenarioConfig:
     highway_point_spacing_m: float = 100.0
     highway_wiggle_m: float = 150.0
     road_merge_m: float = 20.0
+    # "towns": highways are a minimum spanning tree between towns (none with fewer than two). "backbone": a
+    # highway network is laid across the map first (hubs joined by a spanning tree plus some loops, and a few
+    # roads off the map edge), towns sit on its hubs, and rural roads join it
+    road_layout: str = "towns"
+    backbone_hubs: int = 8  # backbone: hubs inside the map ...
+    backbone_min_spacing_m: float = 1200.0  # ... at least this far apart
+    backbone_exits: int = 3  # backbone: roads that leave the map, each from the hub nearest its edge point
+    backbone_loop_prob: float = 0.3  # backbone: chance of each extra link (a Delaunay edge not in the tree) that makes a loop
     road_node_spacing_m: Optional[float] = None  # long road edges are split into nodes this far apart (None: the UGV sensor range)
     # road-map mismatch: the robots are given a prior road map that differs from the true network
     road_unmapped_fraction: float = 0.0  # share of road nodes missing from the map (whole stretches of road)
     road_blocked_fraction: float = 0.0  # share of mapped road nodes that cannot be traversed
     road_cutoff_fraction: float = 0.0  # blocked nodes may cut off at most this share of the road nodes from the rest (0: never)
+    # how the mapped roads stay connected: "spread" (random stretches are left off where the map stays connected
+    # without them: the unmapped share stops near 0.45) or "grow" (the mapped roads are one network grown from
+    # a random junction, stretch by stretch, until they hold the rest of the nodes: any share)
+    road_unmapped_mode: str = "spread"
     # occlusion (sim.visibility): what hides the target and the roads from the sensors
     occlusion: bool = False  # False: nothing (a look detects with the sensor's own probability)
     canopy_mean: float = 0.4  # tree cover over vegetation: its mean ...
@@ -183,6 +204,9 @@ class ScenarioConfig:
     # target distribution allows, e.g. in a part of the road network blockages cut off, where only a
     # UAV can confirm it (SimConfig.confirm_by)
     target_ugv_confirmable: bool = True
+    # ... with target_ugv_confirmable, within range of which roads: "mapped" (mapped ones, without the blocked
+    # nodes) or "all" (any the UGV can reach on the true network: the target may be by a road missing from the map)
+    target_confirmable_roads: str = "mapped"
     prior_labels: Optional[tuple[str, ...]] = None  # label names (see label_mask); overrides the object
     prior_segmentation_error: float = 0.1  # share of label area mislabelled (half missed, half spurious)
     prior_error_blob_m: float = 75.0  # spatial scale of segmentation errors
@@ -298,16 +322,35 @@ def generate_scenario(cfg: Optional[ScenarioConfig] = None) -> Scenario:
     X, Y = grid.cell_centers()
     terrain = np.full(grid.shape, int(Terrain.VEGETATION), dtype=np.int8)
     roads = _RoadBuilder()
+    if cfg.road_layout not in ("towns", "backbone"):
+        raise ValueError(f"road_layout {cfg.road_layout!r}; choose 'towns' or 'backbone'")
+
+    # 0. road backbone (its own random stream) ------------------------------
+    brng = np.random.default_rng([cfg.seed, 5])
+    hubs = _backbone_hubs(cfg, brng) if cfg.road_layout == "backbone" else np.zeros((0, 2))
 
     # 1. urban areas --------------------------------------------------------
     cities = []
     hmax = cfg.urban_half_size_m[1]
     margin = hmax + 200.0
+
+    def town_fits(c) -> bool:
+        return all(np.linalg.norm(c - o["center"]) > 2.2 * hmax for o in cities)
+
+    free_hubs = list(brng.permutation(len(hubs)))
     for _ in range(cfg.n_urban):
-        for _attempt in range(500):
-            c = rng.uniform([margin, margin], [W - margin, H - margin])
-            if all(np.linalg.norm(c - o["center"]) > 2.2 * hmax for o in cities):
-                break
+        on_hub = next((i for i in free_hubs if (margin <= hubs[i]).all() and (hubs[i] <= [W - margin, H - margin]).all()
+                       and town_fits(hubs[i])), None)
+        if on_hub is not None:  # a backbone hub with room for a town
+            free_hubs.remove(on_hub)
+            c = hubs[on_hub]
+        else:
+            for _attempt in range(500):
+                c = rng.uniform([margin, margin], [W - margin, H - margin])
+                if town_fits(c):
+                    break
+            if len(hubs):  # the backbone reaches it too
+                hubs = np.vstack([hubs, c])
         a, b = rng.uniform(*cfg.urban_half_size_m, size=2)
         th = rng.uniform(0, np.pi / 2)
         cities.append({"center": c, "half": (a, b), "theta": th})
@@ -356,40 +399,20 @@ def generate_scenario(cfg: Optional[ScenarioConfig] = None) -> Scenario:
         thresh = np.sort(noise[avail])[::-1][min(n_roadless, int(avail.sum())) - 1]
         roadless = avail & (noise >= thresh)
 
-    # 3. highways (MST between city centres) --------------------------------
+    # 3. highways: the backbone, or an MST between city centres ---------------
     highway_nodes: list[int] = []
-    if len(cities) > 1:
+    street_tree = cKDTree(np.array([roads.pos[n] for n in perimeter_nodes])) if perimeter_nodes else None
+    if len(hubs):
+        for p, q in _backbone_links(hubs, cfg, brng):
+            _add_highway(roads, _highway_points(p, q, cfg, brng, pin_ends=True), grid, urban_mask, cfg,
+                         street_tree, perimeter_nodes, highway_nodes)
+    elif len(cities) > 1:
         centers = np.array([ci["center"] for ci in cities])
         D = np.linalg.norm(centers[:, None] - centers[None], axis=-1)
         mst = minimum_spanning_tree(D).tocoo()
-        street_tree = cKDTree(np.array([roads.pos[n] for n in perimeter_nodes]))
         for ia, ib in zip(mst.row, mst.col):
-            p, q = centers[ia], centers[ib]
-            L = np.linalg.norm(q - p)
-            n = max(int(L // cfg.highway_point_spacing_m), 2)
-            t = np.linspace(0, 1, n + 1)
-            normal = np.array([-(q - p)[1], (q - p)[0]]) / L
-            amp = rng.uniform(-1, 1) * cfg.highway_wiggle_m
-            pts = p[None] * (1 - t[:, None]) + q[None] * t[:, None]
-            pts += normal[None] * (amp * np.sin(np.pi * t) + rng.normal(0, 10, size=t.shape))[:, None]
-            r, c = _cells_of(grid, pts)
-            outside = ~urban_mask[r, c]
-            # Split into runs outside urban areas; attach each run's ends to streets.
-            run: list[int] = []
-            for k in range(len(pts) + 1):
-                if k < len(pts) and outside[k]:
-                    run.append(k)
-                    continue
-                if len(run) >= 1:
-                    ids = [roads.add_node(pts[k2]) for k2 in run]
-                    highway_nodes.extend(ids)
-                    for a_, b_ in zip(ids, ids[1:]):
-                        roads.add_edge(a_, b_)
-                    for end in (ids[0], ids[-1]):
-                        d, j = street_tree.query(roads.pos[end])
-                        if d < 3 * cfg.highway_point_spacing_m:
-                            roads.add_edge(end, perimeter_nodes[j])
-                run = []
+            _add_highway(roads, _highway_points(centers[ia], centers[ib], cfg, rng), grid, urban_mask, cfg,
+                         street_tree, perimeter_nodes, highway_nodes)
 
     highway_set = set(highway_nodes)
 
@@ -506,7 +529,10 @@ def generate_scenario(cfg: Optional[ScenarioConfig] = None) -> Scenario:
     false_alarms = _false_alarms(cfg, grid, terrain, layer_fractions, np.random.default_rng([cfg.seed, 4])) \
         if cfg.false_alarms else None
 
-    confirm_mask = _confirmable_mask(grid, reachable, cfg.fleet.ugv_sensor_range, init["ugv0"].node)
+    if cfg.target_confirmable_roads not in ("mapped", "all"):
+        raise ValueError(f"target_confirmable_roads {cfg.target_confirmable_roads!r}; choose 'mapped' or 'all'")
+    confirm_road = reachable if cfg.target_confirmable_roads == "mapped" else mismatch.apply(road_graph)
+    confirm_mask = _confirmable_mask(grid, confirm_road, cfg.fleet.ugv_sensor_range, init["ugv0"].node)
     target_mask = confirm_mask if cfg.target_ugv_confirmable else np.ones(grid.shape, dtype=bool)
     if occlusion is not None and cfg.target_ugv_confirmable:  # per layer: also where the UGV's look can detect it
         target_mask = confirm_mask[None] & (detection_map(robots["ugv0"], terrain, occlusion) > 0)
@@ -557,6 +583,89 @@ def road_node_spacing(cfg: ScenarioConfig) -> float:
 def uav_grid_spacing(cfg: ScenarioConfig) -> float:
     """UAV grid spacing: the footprints of a square grid's nodes just cover the plane (for every UAV)."""
     return cfg.uav_grid_spacing_m or np.sqrt(2.0) * min(cfg.fleet.uav_range(rid) for rid in UAV_IDS)
+
+
+def _backbone_hubs(cfg: ScenarioConfig, rng) -> np.ndarray:
+    """Up to ``backbone_hubs`` points at least ``backbone_min_spacing_m`` apart, 300 m or more
+    inside the map."""
+    W, H = cfg.size_m
+    m = min(300.0, W / 4, H / 4)
+    hubs: list[np.ndarray] = []
+    for _ in range(cfg.backbone_hubs * 30):
+        if len(hubs) >= cfg.backbone_hubs:
+            break
+        p = rng.uniform([m, m], [W - m, H - m])
+        if all(np.linalg.norm(p - o) >= cfg.backbone_min_spacing_m for o in hubs):
+            hubs.append(p)
+    return np.array(hubs).reshape(-1, 2)
+
+
+def _backbone_links(hubs: np.ndarray, cfg: ScenarioConfig, rng) -> list[tuple[np.ndarray, np.ndarray]]:
+    """The backbone's links: a minimum spanning tree between the hubs; each Delaunay edge not in it,
+    no longer than 1.5 times the tree's longest link, with chance ``backbone_loop_prob``; and
+    ``backbone_exits`` roads from a random point on the map edge to the hub nearest it."""
+    W, H = cfg.size_m
+    links = []
+    if len(hubs) > 1:
+        D = np.linalg.norm(hubs[:, None] - hubs[None], axis=-1)
+        mst = minimum_spanning_tree(D).tocoo()
+        tree = {(min(a, b), max(a, b)) for a, b in zip(mst.row, mst.col)}
+        links += [(hubs[a], hubs[b]) for a, b in sorted(tree)]
+        longest = max(D[a, b] for a, b in tree)
+        if len(hubs) >= 4:
+            extra = set()
+            for simplex in Delaunay(hubs).simplices:
+                for k in range(3):
+                    a, b = sorted((int(simplex[k]), int(simplex[(k + 1) % 3])))
+                    extra.add((a, b))
+            for a, b in sorted(extra - tree):
+                if D[a, b] <= 1.5 * longest and rng.random() < cfg.backbone_loop_prob:
+                    links.append((hubs[a], hubs[b]))
+    for _ in range(cfg.backbone_exits if len(hubs) else 0):
+        side, u = rng.integers(4), rng.uniform(0.1, 0.9)
+        edge = np.array([(u * W, 0.0), (u * W, H), (0.0, u * H), (W, u * H)][side])
+        links.append((edge, hubs[np.argmin(np.linalg.norm(hubs - edge, axis=1))]))
+    return links
+
+
+def _highway_points(p, q, cfg: ScenarioConfig, rng, pin_ends: bool = False) -> np.ndarray:
+    """Points along a highway from ``p`` to ``q``, ``highway_point_spacing_m`` apart: a sine bow of up to
+    ``highway_wiggle_m`` plus 10 m noise (``pin_ends``: none at the ends, so links meeting at a hub meet
+    exactly)."""
+    p, q = np.asarray(p, float), np.asarray(q, float)
+    L = np.linalg.norm(q - p)
+    n = max(int(L // cfg.highway_point_spacing_m), 2)
+    t = np.linspace(0, 1, n + 1)
+    normal = np.array([-(q - p)[1], (q - p)[0]]) / L
+    amp = rng.uniform(-1, 1) * cfg.highway_wiggle_m
+    noise = rng.normal(0, 10, size=t.shape)
+    if pin_ends:
+        noise[[0, -1]] = 0.0
+    pts = p[None] * (1 - t[:, None]) + q[None] * t[:, None]
+    return pts + normal[None] * (amp * np.sin(np.pi * t) + noise)[:, None]
+
+
+def _add_highway(roads: _RoadBuilder, pts: np.ndarray, grid: GridSpec, urban_mask: np.ndarray, cfg: ScenarioConfig,
+                 street_tree, perimeter_nodes: list[int], highway_nodes: list[int]) -> None:
+    """Add a highway's points as a chain of road nodes, split into runs outside urban areas, each
+    run's ends joined to the nearest town street within 3 point spacings."""
+    r, c = _cells_of(grid, pts)
+    outside = ~urban_mask[r, c]
+    run: list[int] = []
+    for k in range(len(pts) + 1):
+        if k < len(pts) and outside[k]:
+            run.append(k)
+            continue
+        if len(run) >= 1:
+            ids = [roads.add_node(pts[k2]) for k2 in run]
+            highway_nodes.extend(ids)
+            for a_, b_ in zip(ids, ids[1:]):
+                roads.add_edge(a_, b_)
+            for end in (ids[0], ids[-1]) if street_tree is not None else ():
+                d, j = street_tree.query(roads.pos[end])
+                if d < 3 * cfg.highway_point_spacing_m:
+                    roads.add_edge(end, perimeter_nodes[j])
+        run = []
 
 
 def _finalize_roads(roads: _RoadBuilder, cfg: ScenarioConfig) -> TraversabilityGraph:
@@ -634,13 +743,53 @@ def _road_chains(road: TraversabilityGraph) -> list[tuple[list[int], bool]]:
     return chains
 
 
+def _grow_mapped(road: TraversabilityGraph, n_mapped: int, rng, canopy: Optional[np.ndarray] = None) -> np.ndarray:
+    """Per node: is it mapped? One connected network grown from a random junction: each step maps
+    a random stretch of road (``_road_chains``, or an edge between two junctions) that starts at a
+    mapped node, with its far end, until at least ``n_mapped`` nodes are mapped. With ``canopy``
+    (per road node), a stretch is picked less often the more trees cover it (weight 1 / (0.1 + its
+    mean canopy)): a road under trees is harder to map from the air."""
+    deg = np.diff(road.csr.indptr)
+    links = []  # (nodes the stretch maps, the nodes it starts from)
+    for inner, _ in _road_chains(road):
+        ins = set(inner)
+        ends = sorted({nb for i in inner for nb, _ in road.neighbors(i) if nb not in ins})
+        links.append((list(inner) + ends, ends))
+    for a, b in road.edges:
+        if deg[a] != 2 and deg[b] != 2:  # two junctions (or dead ends) joined directly
+            links.append(([int(a), int(b)], [int(a), int(b)]))
+    by_node: dict[int, list[int]] = {}
+    for k, (_, ends) in enumerate(links):
+        for e in ends:
+            by_node.setdefault(e, []).append(k)
+    weight = np.ones(len(links)) if canopy is None else \
+        np.array([1.0 / (0.1 + canopy[nodes].mean()) for nodes, _ in links])
+    mapped = np.zeros(road.n_nodes, dtype=bool)
+    starts = np.flatnonzero(deg > 2)
+    if len(starts) == 0:
+        starts = np.arange(road.n_nodes)
+    mapped[rng.choice(starts)] = True
+    frontier = set(by_node.get(int(np.flatnonzero(mapped)[0]), []))
+    while mapped.sum() < n_mapped and frontier:
+        cand = sorted(frontier)
+        w = weight[cand]
+        k = cand[rng.choice(len(cand), p=w / w.sum())]
+        frontier.discard(k)
+        new = [i for i in links[k][0] if not mapped[i]]
+        mapped[new] = True
+        for i in new:
+            frontier.update(j for j in by_node.get(i, []) if not mapped[links[j][0]].all())
+    return mapped
+
+
 def _map_mismatch(road: TraversabilityGraph, cfg: ScenarioConfig, rng,
                   canopy: Optional[np.ndarray] = None) -> tuple[TraversabilityGraph, MapMismatch]:
     """Split the true road network into the prior map the robots get and its mismatch with the world.
 
     Unmapped: whole stretches of road between junctions (or out to a dead end) are left off the
-    map, but never one that the map needs to stay connected. Blocked: random mapped nodes whose
-    loss leaves the map connected, so a blockage forces a detour but every other mapped node
+    map, but never one that the map needs to stay connected; with ``road_unmapped_mode="grow"``,
+    the mapped roads are instead grown from a random junction (``_grow_mapped``) and the rest is
+    left off. Blocked: random mapped nodes whose loss leaves the map connected, so a blockage forces a detour but every other mapped node
     stays reachable; with ``road_cutoff_fraction``, as long as the nodes cut off from the
     largest part stay within that share of the nodes, on the map and on the ground. Mapped nodes
     keep their order; the unmapped ones get the indices after them. With ``canopy`` (per road
@@ -649,7 +798,11 @@ def _map_mismatch(road: TraversabilityGraph, cfg: ScenarioConfig, rng,
     n = road.n_nodes
     hidden = np.zeros(n, dtype=bool)
     target = int(round(cfg.road_unmapped_fraction * n))
-    if target > 0:
+    if cfg.road_unmapped_mode not in ("spread", "grow"):
+        raise ValueError(f"road_unmapped_mode {cfg.road_unmapped_mode!r}; choose 'spread' or 'grow'")
+    if target > 0 and cfg.road_unmapped_mode == "grow":
+        hidden = ~_grow_mapped(road, n - target, rng, canopy)
+    elif target > 0:
         chains = _road_chains(road)
         if canopy is None:
             order = rng.permutation(len(chains))

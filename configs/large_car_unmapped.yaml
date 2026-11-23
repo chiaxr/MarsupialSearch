@@ -1,0 +1,40 @@
+# The large map with no towns (about 94 % vegetation) and a highway backbone across it, searching for a car, where most of the road
+# network is missing from the map: about 70 % of the road nodes are unmapped and 30 % are known.
+# The known roads are one connected network grown from a random junction (road_unmapped_mode:
+# grow); the rest of the network is unknown. The target lies within UGV sensor range of a road the UGV can reach on the
+# true network (target_confirmable_roads: all), so it is usually by a road missing from the map,
+# where the prior (built from the map) has little mass. A testbed for handling unknown roads.
+# uav0 flies low, at street level (20 m sensor, a front-facing camera: it sees what the UGV
+# sees), and uav1 high (50 m), for every team, as in large_car_mismatch.yaml.
+# python scripts/compare.py     --config configs/large_car_unmapped.yaml
+# python scripts/run_mission.py --config configs/large_car_unmapped.yaml   # one mission per team
+teams:
+  - joint_planner
+  - {ugv0: ugv_timed_route, uav0: uav_greedy_tour, uav1: uav_greedy_tour}
+  - {ugv0: ugv_timed_route, uav0: uav_near_scout, uav1: uav_far_scout}
+out: outputs/large_car_unmapped
+
+scenario:
+  base: large              # large: 5 km x 5 km, 3 towns | small: 1.5 km x 1.5 km, 1 town
+  target_object: car       # car | building | hiker
+  n_urban: 0               # no towns: roads through vegetation only
+  road_layout: backbone    # a highway backbone laid across the map first, so roads reach every part of it
+  road_unmapped_fraction: 0.7
+  road_unmapped_mode: grow         # the known roads: one network grown from a junction (spread: at most about 0.45 unmapped)
+  target_confirmable_roads: all    # the target may be by an unknown road
+  fleet:
+    uav_sensor_ranges: {uav0: 20, uav1: 50}  # the UAV grid follows the smaller one (28 m spacing)
+    uav_viewpoints: {uav0: ground}  # uav0 at street level with a front-facing camera: it sees what the UGV sees
+
+sim:
+  radio:
+    range_m: {ugv: 300, uav: 300}
+
+mission:
+  seed: 0                  # a map whose target is about 350 m from the nearest mapped road
+
+compare:
+  maps: [0, 1, 2, 3, 4]
+  targets: 2
+  estimator: cv
+  workers: 10
