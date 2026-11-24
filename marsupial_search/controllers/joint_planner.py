@@ -252,7 +252,7 @@ class JointPlannerController(MissionController):
         for upd in obs.belief_updates:
             self.belief.apply(upd)
         for upd in obs.map_updates:
-            self.roads.add(upd.blocked, upd.new_nodes, upd.new_edges)
+            self.roads.add(upd.blocked, upd.new_nodes, upd.new_edges, upd.rendezvous)
         if self.road is not self.roads.graph:
             self._map_changed()
         g = S[self.ugv]
@@ -269,8 +269,9 @@ class JointPlannerController(MissionController):
             self.pursuit_done, self.replan_now = False, True
             self.verify_xy, self.verify_node, self.verify_passes = None, None, 0
             self.verify_over, self.verify_flying = set(), set()
-        if self.pursuit_goal is not None and not self.pursuit_done and g.node == self.pursuit_goal:
-            self.pursuit_done, self.replan_now = True, True  # drove past it without confirming
+        if self.pursuit_goal is not None and not self.pursuit_done \
+                and (g.node == self.pursuit_goal or self.pursuit_goal in g.nodes_reached):
+            self.pursuit_done, self.replan_now = True, True  # drove past it (or through it) without confirming
         if g.mode == RobotMode.DEPLETED:
             return {}
         if self.replan_now or now - self.last_plan >= self.cfg.replan_s:
@@ -572,6 +573,22 @@ class JointPlannerController(MissionController):
         return all(v.off is not None for v in plan.visits[:-1])
 
     # ---------------------------------------------------------------- timeline
+    def _rv(self, plan: JointPlan) -> np.ndarray:
+        """Per route index: may a UAV land or take off there? Anywhere, unless
+        ``DockingSpec.rendezvous_points_only``: then only at a rendezvous point."""
+        if not self.setup.docking.rendezvous_points_only:
+            return np.ones(len(plan.route), dtype=bool)
+        return self.road.rendezvous[np.asarray(plan.route, dtype=int)]
+
+    def _snap(self, rv: np.ndarray, j: int, lo: int = 0) -> int:
+        """The first index from ``j`` on where a UAV may land (``_rv``), else the last before it
+        (not before ``lo``), else ``j``."""
+        after = np.flatnonzero(rv[j:])
+        if len(after):
+            return j + int(after[0])
+        before = np.flatnonzero(rv[lo:j])
+        return lo + int(before[-1]) if len(before) else j
+
     def _evaluate(self, ctx: _Context, plan: JointPlan, value: bool = True) -> _Eval:
         cfg, d = self.cfg, self.setup.docking
         R = np.asarray(plan.route, dtype=int)
@@ -583,9 +600,11 @@ class JointPlannerController(MissionController):
         dep = {u: (t, p, e, ("air", u)) for u, (t, p, e) in ctx.air.items()}
         docked = dict(ctx.docked)
         cur, t_free, ok = 0, ctx.t0, True
+        rv = self._rv(plan)
         for idx, kind, k in plan.events():
             if idx < cur or idx >= len(R):
                 return _Eval(-np.inf, False, arrive, sorties)
+            ok &= bool(rv[idx])  # (rendezvous_points_only: not off a rendezvous point)
             if idx > cur:
                 t_free += cum[idx] - cum[cur]
                 cur = idx
@@ -624,7 +643,7 @@ class JointPlannerController(MissionController):
         for u, state in dep.items():
             s = self._sortie(plan, u, state, None, len(R) - 1, pos[-1])
             t_end = s.node_t[-1] if len(s.node_t) else s.t_start
-            j = int(np.clip(np.searchsorted(arrive, t_end), 0, len(R) - 1))
+            j = self._snap(rv, int(np.clip(np.searchsorted(arrive, t_end), 0, len(R) - 1)))
             opened.append(self._sortie(plan, u, state, None, j, pos[j]))
         for s in sorted(opened, key=lambda s: s.t_arrive):
             spec = self.setup.robots[s.uav]
@@ -718,21 +737,36 @@ class JointPlannerController(MissionController):
     # ------------------------------------------------------------ construction
     def _starts(self, ctx: _Context) -> list[JointPlan]:
         """Greedy plans to start the search from. With one UAV docked and one in the air, also
-        launch the docked one at once and try either UAV landing first."""
+        launch the docked one at once and try either UAV landing first. With
+        ``rendezvous_points_only``, also one that drives to the nearest rendezvous point first (the
+        greedy route may keep the UGV away from one, and the UAVs with it)."""
         plans = [self._construct(ctx)]
         if ctx.docked and ctx.air:
             d, a = next(iter(ctx.docked)), next(iter(ctx.air))
             plans += [self._construct(ctx, eager=True, first=d), self._construct(ctx, eager=True, first=a)]
+        if self.setup.docking.rendezvous_points_only and (ctx.docked or ctx.air) \
+                and not self.road.rendezvous[np.asarray(ctx.prefix, dtype=int)].any():
+            plans.append(self._construct(ctx, eager=bool(ctx.docked), rv_first=True))
         return plans
 
-    def _construct(self, ctx: _Context, eager: bool = False, first: Optional[str] = None) -> JointPlan:
+    def _to_rendezvous(self, src: int) -> list[int]:
+        """The shortest way from road node ``src`` to the nearest rendezvous point (``[src]``: none)."""
+        d, pred = self.road.distances_from(int(src))
+        rv = np.flatnonzero(np.isfinite(d) & self.road.rendezvous[:len(d)])
+        if not len(rv):
+            return [int(src)]
+        return [int(n) for n in self.road.path_from_predecessors(pred, int(src), int(rv[np.argmin(d[rv])]))]
+
+    def _construct(self, ctx: _Context, eager: bool = False, first: Optional[str] = None,
+                   rv_first: bool = False) -> JointPlan:
         """A greedy plan: the timed route, and the dock handed over in turn. The UAV in the air
         that must land first lands as late as its energy allows; the docked UAV takes off just
         early enough that its own flight lasts until the lander's battery is swapped. ``eager``:
         the UAV docked now takes off as soon as it can; ``first``: this UAV lands first, early
-        enough that its battery is swapped before the other must land."""
-        plan = JointPlan(list(ctx.prefix), [Visit(u, None, None) for u in ctx.docked],
-                         {u: [] for u in ctx.air})
+        enough that its battery is swapped before the other must land. ``rv_first``: the route
+        goes to the nearest rendezvous point first (``_to_rendezvous``)."""
+        route = list(ctx.prefix) + (self._to_rendezvous(ctx.prefix[-1])[1:] if rv_first else [])
+        plan = JointPlan(route, [Visit(u, None, None) for u in ctx.docked], {u: [] for u in ctx.air})
         self._ensure_length(ctx, plan)
         if not ctx.docked and not ctx.air:
             return plan
@@ -788,6 +822,7 @@ class JointPlannerController(MissionController):
             if s.land_visit is None and not s.tour:
                 j = int(np.clip(np.searchsorted(ev.arrive, s.t_start + 0.8 * (self._deadline(s) - s.t_start)), 0,
                                 len(plan.route) - 1))
+                j = self._snap(self._rv(plan), j)
                 plan.tour(s.key)[:] = self._chain(ctx, plan, ev.arrive, s, j)
                 self._repair(ctx, plan, self._evaluate(ctx, plan, value=False))
         return plan
@@ -825,7 +860,8 @@ class JointPlannerController(MissionController):
         t_land = ev.arrive[land_idx]
         t_off = min(max(t_ready, t_land + stay - flight), t_land)
         lo = max(ctx.lock, v.land if v.land is not None else 0)
-        later = [i for i in range(lo, land_idx + 1) if ev.arrive[i] >= t_off]
+        rv = self._rv(plan)
+        later = [i for i in range(lo, land_idx + 1) if ev.arrive[i] >= t_off and rv[i]]
         v.off = later[0] if later else land_idx
 
     def _place_takeoff(self, ctx: _Context, plan: JointPlan, k: int, hi: Optional[int] = None) -> bool:
@@ -838,8 +874,14 @@ class JointPlannerController(MissionController):
             return False
         lo = max(ctx.lock, v.land if v.land is not None else 0)
         hi = len(plan.route) - 1 if hi is None else hi
-        later = [i for i in range(lo, hi + 1) if ev.arrive[i] >= ready[0]]
-        v.off = later[0] if later else hi
+        rv = self._rv(plan)
+        later = [i for i in range(lo, hi + 1) if ev.arrive[i] >= ready[0] and rv[i]]
+        ok = np.flatnonzero(rv[lo:hi + 1])
+        v.off = later[0] if later else lo + int(ok[-1]) if len(ok) else hi
+        if self.setup.docking.rendezvous_points_only:  # or wait for the swap at a rendezvous point before a far one
+            wait = [i for i in range(lo, v.off) if rv[i] and ev.arrive[i] < ready[0]]
+            if wait and (not rv[v.off] or ev.arrive[v.off] - ready[0] > ready[0] - ev.arrive[wait[-1]]):
+                v.off = wait[-1]
         return True
 
     def _land_sooner(self, ctx: _Context, plan: JointPlan, k: int, lo: int) -> bool:
@@ -849,7 +891,10 @@ class JointPlannerController(MissionController):
         key = next(s.key for s in self._evaluate(ctx, plan, value=False).sorties if s.land_visit == k)
         old_land, old_tour = v.land, list(plan.tour(key))
         plan.tour(key)[:] = []
+        rv = self._rv(plan)
         for i in range(old_land, lo - 1, -1):
+            if not rv[i]:
+                continue
             v.land = i
             if self._sortie_ok(ctx, plan, k):
                 ev = self._evaluate(ctx, plan, value=False)
@@ -875,7 +920,7 @@ class JointPlannerController(MissionController):
         e, v = spec.energy, spec.speed
         budget = P.energy_budget(s.e_start)
         idx = np.arange(max(lo, 0), len(plan.route))
-        idx = idx[arr[idx] > s.t_start]
+        idx = idx[(arr[idx] > s.t_start) & self._rv(plan)[idx]]
         if not len(idx):
             return None
         flight = max(budget, 0.0) / (e.idle_power + e.energy_per_m * v)
@@ -929,6 +974,8 @@ class JointPlannerController(MissionController):
         plan.route += [int(n) for n in new[1:]]
         short = want - self._evaluate(ctx, plan, value=False).arrive[-1]
         nbs = self.road.neighbors(plan.route[-1])
+        if self.setup.docking.rendezvous_points_only:  # (to one where they may land)
+            nbs = sorted(nbs, key=lambda x: not self.road.rendezvous[x[0]])
         if short > 0 and nbs:  # nothing left to drive for: there and back, so the UAVs can still land
             nb, length = nbs[0]
             end = plan.route[-1]
@@ -1059,6 +1106,12 @@ class JointPlannerController(MissionController):
             lo = max(ctx.lock, vs[k].land if vs[k].land is not None else 0)
             hi = vs[k + 1].land if k + 1 < len(vs) else n - 1
         new = int(np.clip(idx + rng.choice([-1, 1]) * rng.integers(1, 9), lo, hi))
+        if self.setup.docking.rendezvous_points_only:  # the nearest rendezvous point to it in [lo, hi]
+            ok = np.flatnonzero(self._rv(plan)[lo:hi + 1]) + lo
+            ok = ok[ok != idx]
+            if not len(ok):
+                return False
+            new = int(ok[np.argmin(np.abs(ok - new))])
         if new == idx:
             return False
         if kind == LAND:

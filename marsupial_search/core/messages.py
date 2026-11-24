@@ -87,9 +87,10 @@ class RobotSpec:
 class DockingSpec:
     dock_duration_s: float = 30.0  # landing time; UGV must stay stationary throughout
     undock_duration_s: float = 15.0  # take-off time; UGV must stay stationary throughout
-    swap_duration_s: float = 120.0  # battery swap after landing: the UAV is full once it is done
+    swap_duration_s: float = 60.0  # battery swap after landing: the UAV is full once it is done
     swap_while_moving: bool = True  # False: the swap only progresses while the UGV is stationary
     dock_tolerance_m: float = 3.0  # max UAV-UGV separation to start docking
+    rendezvous_points_only: bool = True  # UAVs land and take off only where the UGV stands at a rendezvous point (False: anywhere)
 
 
 @dataclass(frozen=True)
@@ -256,6 +257,10 @@ class TraversabilityUpdate:
     # whether they are blocked is not known from it. Every update carries the current set, and the
     # environment sends one whenever it changes.
     hidden: tuple[int, ...] = ()
+    # Nodes missing from the prior map that this look found to be rendezvous points (open ground: a UAV
+    # can dock and undock there). Only nodes the look made out; a far-end node gets its own once looked at.
+    # The prior map's own are marked in it (``TraversabilityGraph.rendezvous``).
+    rendezvous: tuple[int, ...] = ()
 
 
 class EventType(str, Enum):

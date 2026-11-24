@@ -1,3 +1,5 @@
+import dataclasses
+
 import pytest
 
 from marsupial_search.controllers import make_team, team_kind
@@ -53,7 +55,26 @@ def test_sighting_delay_only_discounts_uav_looks(scenario):
     assert ctl._evaluate(ctx, plan).value >= with_delay > 0
 
 
+def test_a_pursuit_ends_when_the_ugv_drives_through_its_goal(scenario):
+    # Passing the goal within a step (never stopped on it) counts: else the UGV circles the lead.
+    sim = Simulator(scenario)
+    ctl = JointPlannerController(JointPlannerConfig(iterations=20))
+    ctl.reset(sim.setup)
+    obs = sim.reset()
+    ctl.belief.detection_xy = (1200.0, 1200.0)  # a certain sighting, away from the UGV
+    ctl.step(obs)
+    goal = ctl.pursuit_goal
+    assert goal is not None and not ctl.pursuit_done
+    g = obs.robots["ugv0"]
+    passing = dataclasses.replace(g, node=None, nodes_reached=(g.last_node, goal), moving=True)
+    ctl.step(dataclasses.replace(obs, time=obs.time + 1.0, robots={**obs.robots, "ugv0": passing}))
+    assert ctl.pursuit_done
+
+
 def test_full_coverage_without_losing_uavs(scenario):
+    # (With rendezvous points only, the UGV drives through the target's pursuit goal on its way to
+    # one: the pursuit must still end, or it circles the target for good.)
+    assert scenario.docking.rendezvous_points_only
     res = Simulator(scenario, SimConfig(terminate_on=(), max_time_s=6 * 3600)).run(make_team("joint_planner", FAST))
     s = res.summary()
     assert res.outcome == "controller_done" and s["searched_prob"] > 0.99

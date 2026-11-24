@@ -12,7 +12,7 @@ from marsupial_search.controllers import DEFAULT_TEAM, make_team
 from marsupial_search.controllers.common import bypass
 from marsupial_search.core import EventType, FollowPath, GraphKnowledge, RobotType, Terrain, TraversabilityGraph
 from marsupial_search.sim import MapMismatch, SimConfig, Simulator, generate_scenario, resample_target
-from marsupial_search.sim.scenario_bases import small
+from marsupial_search.sim.scenario_bases import large, small
 
 
 def _ladder() -> TraversabilityGraph:
@@ -45,6 +45,18 @@ def test_graph_knowledge_accumulates_and_reports_what_another_lacks():
     assert a.changes(exclude=b) == {"blocked": [], "new_nodes": {8: (4.0, 1.0)}, "new_edges": [(3, 8)]}
     b.add(**a.changes())
     assert b.changes() == a.changes()
+
+
+def test_rendezvous_points_are_marked_on_the_graph_and_pass_on_with_the_finds():
+    prior = _ladder().with_changes(rendezvous=[0, 3])
+    assert prior.rendezvous.tolist() == [True, False, False, True, False, False, False, False]
+    a, b = GraphKnowledge(prior), GraphKnowledge(prior)
+    assert a.add(new_nodes={8: (4.0, 1.0)}, new_edges=[(8, 3)], rendezvous=[8])
+    assert a.graph.rendezvous[[0, 3, 8]].all() and a.graph.rendezvous.sum() == 3
+    assert not a.add(rendezvous=[8])  # nothing new
+    b.add(new_nodes={8: (4.0, 1.0)}, new_edges=[(8, 3)])
+    assert not b.graph.rendezvous[8] and a.changes(exclude=b)["rendezvous"] == [8]
+    assert b.add(**a.changes(exclude=b)) and b.graph.rendezvous[8]
 
 
 def test_bypass_goes_round_blocked_nodes_and_keeps_stops():
@@ -169,7 +181,8 @@ def test_unmapped_road_nodes_may_be_blocked_within_the_cutoff_share(seed):
 
 @pytest.mark.parametrize("seed", [0, 1])
 def test_trees_cover_unmapped_roads_more(seed):
-    base = dataclasses.replace(small(seed), occlusion=True, road_unmapped_fraction=0.5, road_unmapped_mode="grow")
+    base = dataclasses.replace(small(seed), occlusion=True, road_unmapped_fraction=0.5, road_unmapped_mode="grow",
+                               rendezvous_guaranteed_spacing_m=0.0)  # (no trees cleared for rendezvous points)
     plain, more = (generate_scenario(dataclasses.replace(base, road_canopy_unmapped=c)) for c in (None, 0.9))
     road = int(Terrain.ROAD)
     unmapped = (more.terrain == road) & (more.map_terrain != road)
@@ -264,6 +277,70 @@ def test_a_blocked_unmapped_node_is_found_with_its_road():
         k.add(u.blocked, u.new_nodes, u.new_edges)
     assert k.graph.blocked[21] and not k.graph.blocked[20] and k.new_nodes[21] == (125.0, 600.0)
     assert obs[-1].robots["ugv0"].node == 20  # it stops before the blockage
+
+
+def test_a_missing_rendezvous_point_is_known_once_a_robot_looks_at_it():
+    sc = _mismatch_line()
+    sc = dataclasses.replace(sc, road_mismatch=dataclasses.replace(sc.road_mismatch, rendezvous=(20, 21)))
+    assert sc.true_road().rendezvous[[20, 21]].all()
+    sim = Simulator(sc, SimConfig(target=False))
+    sim.reset()
+    assert not sim.setup.graphs[RobotType.UGV].rendezvous.any()  # the map has neither
+    obs = _run(sim, {"ugv0": FollowPath((0, 1, 2, 20, 21))}, 40)
+    ups = [u for o in obs for u in o.map_updates if u.robot_id == "ugv0" and u.new_nodes]
+    assert ups[0].rendezvous == (20,)  # 21 is only its far end: not looked at yet
+    assert 21 in [n for u in ups[1:] for n in u.rendezvous]  # once it is
+    k = GraphKnowledge(sim.setup.graphs[RobotType.UGV])
+    for u in ups:
+        k.add(u.blocked, u.new_nodes, u.new_edges, u.rendezvous)
+    assert k.graph.rendezvous[[20, 21]].all() and k.graph.rendezvous.sum() == 2
+
+
+@pytest.mark.parametrize("occlusion", [True, False])
+def test_rendezvous_points_are_the_road_nodes_with_open_ground_round_them(occlusion):
+    cfg = dataclasses.replace(large(1), road_unmapped_fraction=0.3, road_unmapped_mode="grow", track_roads=20,
+                              occlusion=occlusion, road_canopy_unmapped=0.9)
+    sc = generate_scenario(cfg)
+    prior, mm, true = sc.graphs[RobotType.UGV], sc.road_mismatch, sc.true_road(blocked=False)
+    n0 = prior.n_nodes
+    assert (true.rendezvous[:n0] == prior.rendezvous).all() and set(mm.rendezvous) == set(np.flatnonzero(true.rendezvous[n0:]) + n0)
+    assert 0.03 < true.rendezvous.mean() < 0.5 and len(mm.rendezvous) > 0
+    if occlusion:  # open ground: no trees over the limit and no town within the clearance
+        X, Y = sc.grid.cell_centers()
+        cells = np.c_[X.ravel(), Y.ravel()]
+        closed = ((sc.occlusion.canopy > cfg.rendezvous_max_canopy) | (sc.terrain == int(Terrain.URBAN))).ravel()
+        for n in range(true.n_nodes):
+            r, c = sc.grid.world_to_cell(*true.positions[n])
+            near = np.hypot(*(cells - true.positions[n]).T) <= cfg.rendezvous_clearance_m
+            near[r * sc.grid.shape[1] + c] = True
+            assert true.rendezvous[n] == (not closed[near].any())
+    else:  # the trees are there all the same: only what the sensors see changes (with occlusion, trees also
+        # steer which roads go missing, so compare maps with none missing)
+        off, on = (generate_scenario(dataclasses.replace(cfg, road_unmapped_fraction=0.0, occlusion=o)) for o in (False, True))
+        assert sc.occlusion is None and off.graphs[RobotType.UGV].rendezvous.any()
+        assert (off.graphs[RobotType.UGV].rendezvous == on.graphs[RobotType.UGV].rendezvous).all()
+    looser = generate_scenario(dataclasses.replace(cfg, rendezvous_max_canopy=0.3))  # the rest of the map is unchanged
+    assert looser.true_road(blocked=False).rendezvous.sum() > true.rendezvous.sum()
+    assert np.array_equal(looser.true_road(blocked=False).positions, true.positions) and looser.target_xy == sc.target_xy
+
+
+@pytest.mark.parametrize("seed", [2, 5])
+def test_trees_are_cleared_so_every_road_node_has_a_rendezvous_point_near_it(seed):
+    from scipy.sparse.csgraph import dijkstra
+    cfg = small(seed)
+    sc, bare = generate_scenario(cfg), generate_scenario(dataclasses.replace(cfg, rendezvous_guaranteed_spacing_m=0.0))
+    g = sc.true_road(blocked=False)
+    d = dijkstra(g.csr, directed=False, indices=np.flatnonzero(g.rendezvous), min_only=True)
+    X, Y = sc.grid.cell_centers()
+    town = (sc.terrain == int(Terrain.URBAN)).ravel()
+    near_town = np.array([town[js].any() for js in cKDTree(np.c_[X.ravel(), Y.ravel()]).query_ball_point(
+        g.positions, cfg.rendezvous_clearance_m)])
+    assert d[~near_town].max() <= cfg.rendezvous_guaranteed_spacing_m / 2 + 1e-6
+    # only by clearing trees: the points there are kept, and the tree cover only ever goes down
+    tc, tc0 = sc.meta["tree_cover"], bare.meta["tree_cover"]
+    assert (tc <= tc0).all() and (tc < tc0).any() and g.rendezvous.sum() > bare.true_road(blocked=False).rendezvous.sum()
+    assert (g.rendezvous >= bare.true_road(blocked=False).rendezvous).all()
+    assert np.array_equal(g.positions, bare.true_road(blocked=False).positions)
 
 
 @pytest.fixture(scope="module")
@@ -421,6 +498,7 @@ def test_out_of_touch_uavs_are_met_instead_of_landing_blind():
     # small map 0 with a 300 m radio: the UGV moves the landings of UAVs out of touch (detours
     # make it late). A UAV out of touch used to try landing blind, again and again.
     cfg = dataclasses.replace(small(0), target_object="car", road_unmapped_fraction=0.1, road_blocked_fraction=0.05)
+    cfg = dataclasses.replace(cfg, docking=dataclasses.replace(cfg.docking, rendezvous_points_only=False))  # (the mission it was found on)
     sc = generate_scenario(cfg)
     from marsupial_search.sim.radio import RadioConfig
     res = Simulator(sc, SimConfig(radio=RadioConfig(range_m={t: 300.0 for t in RobotType}))) \

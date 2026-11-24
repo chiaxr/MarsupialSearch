@@ -46,7 +46,9 @@ def make_line_scenario(n_uav=1, docking=None, target_xy=(950.0, 975.0), uav_capa
     return Scenario(
         name="line", grid=grid, terrain=terrain, layer_fractions=lf, prior=prior,
         graphs={RobotType.UGV: road, RobotType.UAV: uav_graph}, robots=robots, init=init,
-        docking=docking or DockingSpec(dock_duration_s=10, undock_duration_s=5, swap_duration_s=100),
+        # (no rendezvous points on this road: UAVs dock anywhere)
+        docking=docking or DockingSpec(dock_duration_s=10, undock_duration_s=5, swap_duration_s=100,
+                                       rendezvous_points_only=False),
         target_xy=target_xy, target_layer=Layer.SHARED,
     )
 

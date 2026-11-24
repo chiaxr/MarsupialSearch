@@ -66,7 +66,7 @@ stateDiagram-v2
 chance above 0.1 for good, and a lead held with nothing left to do would block the next one.
 
 **What constrains them.** The dock shapes every plan. A UAV that is not docked has nowhere to wait
-except in the air, and a stay on the dock takes landing + swap + take-off (about 3 min), during
+except in the air, and a stay on the dock takes landing + swap + take-off (just under 2 min), during
 which the other UAV cannot land. The numbers are in
 [Team and mission](README.md#11-team-and-mission).
 
@@ -139,7 +139,7 @@ sequenceDiagram
     U-)A: plan v+1: A's booking in the queue
     U-)B: plan v+1: B's booking not in it
     Note over B: planned on an old version: re-plans on v+1
-    Note over U: at A's take-off stop, A's swap done
+    Note over U: at A's take-off stop, A's swap done<br/>(rendezvous_points_only: B may book a landing right after it there)
     U-)A: holding for A's take-off
     A->>U: takes off
     Note over A: flies its tour, no radio needed,<br/>reports where and when it ends (free)
@@ -154,6 +154,17 @@ sequenceDiagram
 ```
 
 With `swap_while_moving: false` the UGV also holds at a landing stop until the swap is done.
+
+**Rendezvous points only** (`docking.rendezvous_points_only`, on by default). The simulator then refuses
+a dock or undock unless the UGV stands at a [rendezvous point](README.md#16-road-map-mismatch), so every
+landing, take-off, recovery and standby call goes on one; the plan lists them (`rv`). A take-off
+goes to the first rendezvous point the UGV reaches once the battery is swapped, unless that one
+is far: if holding at the landing node (or the last rendezvous point before the far one) until
+the swap is done is the shorter delay, the UGV holds there and the UAV takes off from it. A
+take-off with no rendezvous point ahead goes to the route's end and moves on as the route grows,
+the UAV riding along. And another UAV may land right after a take-off at the same rendezvous
+point: when the pin is a take-off, the plan offers a *hand-over* (`handover`: the pin and when
+that take-off is done), so the other UAV may book its landing at the pin itself, not only after it.
 
 **Relaying** (always on). Each robot passes on the other robots' latest `"status"`
 (`core.Relay`: versioned by when its origin sent it, with a vector clock in every broadcast, so a
@@ -376,6 +387,7 @@ stateDiagram-v2
     HoldLand --> Driving : docked, or landing moved / dropped
     HoldLand --> HoldSwap : docked (no swap while moving)
     HoldSwap --> Driving : swap done
+    HoldLand --> HoldOff : docked, take-off here (rendezvous_points_only, next point far)
     Driving --> HoldOff : at a take-off stop
     HoldOff --> Driving : UAV took off
 ```
@@ -401,9 +413,9 @@ recovery) goes on in any state, and the mission ends once the target is within i
    $$S = \frac{(1 - \rho) E}{P_{idle} + \epsilon v}, \quad R = t_{dock} + t_{swap} + t_{undock} + 2 t_{margin}$$
 
    ($E$ the battery capacity, $P_{idle}$ the power drawn while airborne, $\epsilon$ the energy per
-   metre.) With 120 s swaps and two UAVs:
+   metre.) With 60 s swaps and two UAVs:
 
-   $$s = \max\left(170, \frac{1290 + 170}{2}\right) \approx 730 \mathrm{\ s}$$
+   $$s = \max\left(110, \frac{1290 + 110}{2}\right) = 700 \mathrm{\ s}$$
 
    If it can't reach that
    landing node in time, the UAV takes the latest earlier one it can. The UAVs therefore land in
@@ -553,6 +565,7 @@ stateDiagram-v2
     HoldLand --> Driving : docked, or landing moved / dropped
     HoldLand --> HoldSwap : docked (no swap while moving)
     HoldSwap --> Driving : swap done
+    HoldLand --> HoldOff : docked, take-off here (rendezvous_points_only, next point far)
     Driving --> HoldOff : at the far scout's take-off
     HoldOff --> Driving : far scout took off
     Driving --> HoldCall : at a call for the near scout
@@ -582,7 +595,9 @@ plans better, by optimising one plan for the whole team over a horizon of severa
 - **Search.** Large-neighbourhood search with simulated annealing (`iterations`, default 1000 per
   re-plan, so runs are reproducible), from the best of the previous plan and greedy starting
   plans (the dock handed over in turn; with a UAV docked, also launching it at once, with either
-  UAV landing first). Moves edit tours (insert, remove, replace, reverse, rebuild), shift dock
+  UAV landing first; with `docking.rendezvous_points_only` and a UAV docked or in the air, also
+driving to the nearest rendezvous point first, so a greedy route that keeps away from them cannot
+leave a UAV hovering until its battery runs out). Moves edit tours (insert, remove, replace, reverse, rebuild), shift dock
   events along the route, add or remove a dock visit, and re-route the UGV between stops.
   Infeasible plans are repaired by trimming tours, or rejected.
 - **Re-planning** every `replan_s` (120 s), after every dock event, on a new lead (or a dropped one), and when a UAV

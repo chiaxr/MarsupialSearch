@@ -102,7 +102,7 @@ class NearScoutUav(GreedyTourUav):
     def plan_sortie(self, start, t_start: float, energy: float, now: float) -> Optional[Sortie]:
         p, P, cfg, d = self.plan, self.planner, self.cfg, self.setup.docking
         nodes, arr, base = np.asarray(p["nodes"], int), np.asarray(p["arrive"], float), p["cur"]
-        ok = arr > t_start
+        ok = (arr > t_start) & self._rv()
         ok[0] = False
         for a, b in p["busy"]:  # another UAV (or this one, before it leaves) is on the dock
             ok[max(a - base, 0):len(nodes) if b is None else b - base + 1] = False

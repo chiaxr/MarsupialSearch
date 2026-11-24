@@ -178,6 +178,7 @@ def test_policies_must_match_their_robot(gossip_registered):
 def test_sharing_over_radio_speeds_up_decentralised_coverage(gossip_registered):
     cfg = SCENARIO_BASES["small"](0)
     cfg.fleet = dataclasses.replace(cfg.fleet, uav_energy=EnergySpec(capacity=1e6, idle_power=1.0, energy_per_m=0.04))
+    cfg.docking = dataclasses.replace(cfg.docking, rendezvous_points_only=False)  # (the gossip team docks anywhere)
     sc = generate_scenario(cfg)
     times = {}
     for label, radio in {"ideal": RadioConfig(simulate_channel=False), "off": RadioConfig(enabled=False)}.items():

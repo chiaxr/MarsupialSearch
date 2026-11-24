@@ -18,10 +18,10 @@ UGV cannot drive on). Construction order:
    (``track_roads``), dead-end tracks off them (their own random stream).
 5. Merge near-duplicate nodes, subdivide long edges, keep the largest component,
    and rasterise the roads; every remaining non-urban cell is VEGETATION.
-6. Optionally (``occlusion``), what hides the target and the roads from the sensors
-   (:class:`~.visibility.Occlusion`, the simulator's only): tree cover over vegetation (smooth noise,
-   ``canopy_*``), part of it over the roads through it (``road_canopy``), and per town the
-   building height over street width (``urban_canyon``).
+6. Tree cover over vegetation (smooth noise, ``canopy_*``), part of it over the roads through
+   it (``road_canopy``), and per town the building height over street width (``urban_canyon``):
+   :class:`~.visibility.Occlusion`. It always sets the rendezvous points (below); with
+   ``occlusion`` it also hides the target and the roads from the sensors (the simulator's only).
 7. Optionally, a prior road map that differs from the true network (``MapMismatch``):
    stretches of road missing from the map (``road_unmapped_fraction``) and road nodes that
    cannot be traversed (``road_blocked_fraction`` of the mapped ones,
@@ -30,6 +30,14 @@ UGV cannot drive on). Construction order:
    cover a missing road more (``road_canopy_unmapped``). The map stays
    connected (``road_unmapped_mode``: the stretches left off are spread over the network, or
    the mapped roads are one network grown from a junction).
+   Rendezvous points: the road nodes with open ground round them, where a UAV can dock and
+   undock: no cell within ``rendezvous_clearance_m`` (nor the node's own) has tree cover over
+   ``rendezvous_max_canopy`` or is in a town (buildings). Where those are too far apart
+   (``rendezvous_guaranteed_spacing_m``), the trees round the clearest road node are cleared to
+   make another, so every road node outside a town has one within half that by road (the tree
+   cover, and with ``occlusion`` what the sensors see, change only there). The mapped ones are marked in the
+   prior map (``TraversabilityGraph.rendezvous``); a robot learns a missing one's when it looks
+   at it (``MapMismatch.rendezvous``, ``TraversabilityUpdate.rendezvous``).
 8. Optionally (``false_alarms``), what a UAV flying high mistakes for the target
    (:class:`~.false_alarms.FalseAlarms`, the simulator's only): transient clutter
    (``clutter_per_km2``) and decoys placed at random (``decoys_per_km2``), both weighted per
@@ -78,7 +86,7 @@ from typing import Optional
 
 import numpy as np
 from scipy.ndimage import binary_dilation, convolve, gaussian_filter
-from scipy.sparse.csgraph import connected_components, minimum_spanning_tree
+from scipy.sparse.csgraph import connected_components, dijkstra, minimum_spanning_tree
 from scipy.spatial import Delaunay, cKDTree
 
 from marsupial_search.core import (
@@ -195,6 +203,12 @@ class ScenarioConfig:
     road_canopy_unmapped: Optional[float] = None
     urban_canyon: tuple[float, float] = (0.5, 2.0)  # per town, drawn from this range: building height over street width
     ground_veg_occlusion: float = 0.3  # from the ground, trees hide a look with this share of their canopy
+    # rendezvous points: road nodes with open ground round them, where a UAV can dock and undock (with or without occlusion)
+    rendezvous_clearance_m: float = 25.0  # no cell within this of the node (nor its own) may have ...
+    rendezvous_max_canopy: float = 0.1  # ... tree cover over this, or be in a town (buildings)
+    # > 0: where open ground is too far apart, clear the trees round road nodes to make more: no road node outside
+    # a town is then more than half this by road from a rendezvous point (along a road, one at least this often)
+    rendezvous_guaranteed_spacing_m: float = 1000.0
     # false alarms (sim.false_alarms): what a UAV flying high mistakes for the target (never a ground look)
     false_alarms: bool = False  # False: a UAV sights only the target, exactly where it is
     clutter_per_km2: float = 0.5  # transient false sightings per km² per look ...
@@ -491,8 +505,10 @@ def generate_scenario(cfg: Optional[ScenarioConfig] = None) -> Scenario:
     keep = terrain[r, c] != int(Terrain.URBAN)
     terrain[r[keep], c[keep]] = int(Terrain.ROAD)
 
-    # 6. occlusion (its own random stream: the rest of the map is unchanged)
-    occlusion = _occlusion(cfg, grid, terrain, cities, np.random.default_rng([cfg.seed, 3])) if cfg.occlusion else None
+    # 6. tree cover and buildings (their own random stream: the rest of the map is unchanged); with occlusion,
+    # also what hides the target and the roads from the sensors
+    cover = _occlusion(cfg, grid, terrain, cities, np.random.default_rng([cfg.seed, 3]))
+    occlusion = cover if cfg.occlusion else None
 
     # 7. the road map the robots get (its own random stream: the rest of the map is unchanged)
     full_road = road_graph
@@ -508,10 +524,19 @@ def generate_scenario(cfg: Optional[ScenarioConfig] = None) -> Scenario:
         map_terrain = terrain.copy()
         unmapped = (terrain == int(Terrain.ROAD)) & ~mapped
         map_terrain[unmapped] = int(Terrain.VEGETATION)
-        if occlusion is not None and cfg.road_canopy_unmapped is not None:  # the trees cover a missing road more
-            canopy = occlusion.canopy.copy()
+        if cfg.road_canopy_unmapped is not None:  # the trees cover a missing road more
+            canopy = cover.canopy.copy()
             canopy[unmapped] = cfg.road_canopy_unmapped * _trees_round(canopy, terrain)[unmapped]
-            occlusion = dataclasses.replace(occlusion, canopy=canopy)
+            cover = dataclasses.replace(cover, canopy=canopy)
+            occlusion = cover if cfg.occlusion else None
+    # rendezvous points, on the true network in the prior's numbering (the mapped nodes first)
+    true_road = mismatch.apply(road_graph, blocked=False)
+    cover = _clear_for_rendezvous(cfg, grid, terrain, cover, true_road)
+    occlusion = cover if cfg.occlusion else None
+    rendezvous = _rendezvous(cfg, grid, terrain, cover, true_road.positions)
+    n_mapped = road_graph.n_nodes
+    road_graph = road_graph.with_changes(rendezvous=np.flatnonzero(rendezvous[:n_mapped]))
+    mismatch = dataclasses.replace(mismatch, rendezvous=tuple(int(n) for n in n_mapped + np.flatnonzero(rendezvous[n_mapped:])))
 
     uav_graph = _grid_graph(cfg.size_m, uav_grid_spacing(cfg))
 
@@ -575,6 +600,12 @@ def generate_scenario(cfg: Optional[ScenarioConfig] = None) -> Scenario:
         "road_unmapped_nodes": len(mismatch.new_nodes),
         "road_blocked_nodes": len(mismatch.blocked),
         "road_cutoff_nodes": int((~reachable.blocked & ~_main_part(reachable)).sum()),  # mapped, cut off by blocked ones
+        "rendezvous_nodes": int(rendezvous.sum()),  # road nodes that are rendezvous points (mapped and missing)
+        # what covers the ground (per cell), as the rendezvous points were chosen from: with occlusion, also what
+        # hides the target and the roads (``Scenario.occlusion``)
+        "tree_cover": cover.canopy,
+        "building_canyon": cover.canyon,
+        "rendezvous_mapped_nodes": int(rendezvous[:n_mapped].sum()),
         "cities": [{k: v for k, v in c.items() if k != "nodes"} for c in cities],
         "terrain_fractions": {t.name.lower(): float((terrain == int(t)).mean()) for t in Terrain},
     }
@@ -1039,6 +1070,56 @@ def _occlusion(cfg: ScenarioConfig, grid: GridSpec, terrain: np.ndarray, cities:
     tv = TARGET_VISIBILITY.get(cfg.target_object, TargetVisibility(0.0, 0.0, 1.0, 1.0))
     return Occlusion(canopy=canopy, canyon=canyon, ground_veg_occlusion=cfg.ground_veg_occlusion,
                      air_p=tv.air_p, ground_p=tv.ground_p)
+
+
+def _rendezvous(cfg: ScenarioConfig, grid: GridSpec, terrain: np.ndarray, cover: Occlusion,
+                xy: np.ndarray) -> np.ndarray:
+    """Per road node at ``xy`` (n, 2): whether it is a rendezvous point, open ground where a UAV can
+    dock and undock. No cell within ``rendezvous_clearance_m`` of it (nor its own) has tree cover over
+    ``rendezvous_max_canopy`` or is in a town (buildings)."""
+    closed = (cover.canopy > cfg.rendezvous_max_canopy) | (terrain == int(Terrain.URBAN))
+    X, Y = grid.cell_centers()
+    near = cKDTree(np.c_[X.ravel(), Y.ravel()]).query_ball_point(xy, cfg.rendezvous_clearance_m)
+    flat = closed.ravel()
+    own = _at(grid, closed, xy)
+    return np.array([not o and not flat[js].any() for o, js in zip(own, near)], dtype=bool)
+
+
+def _clear_for_rendezvous(cfg: ScenarioConfig, grid: GridSpec, terrain: np.ndarray, cover: Occlusion,
+                          road: TraversabilityGraph) -> Occlusion:
+    """``cover`` with the trees cleared round road nodes (``rendezvous_clearance_m``, its own cell too),
+    so that every road node outside a town is within half of ``rendezvous_guaranteed_spacing_m``
+    by road of a rendezvous point (``_rendezvous``). Greedy: the road node farthest from one
+    gets the clearest node (least tree cover round it; then the nearest) within that of it,
+    leaving out nodes with a town cell round them. Unchanged if the spacing is 0 or already kept."""
+    half = cfg.rendezvous_guaranteed_spacing_m / 2.0
+    if half <= 0 or road.n_nodes == 0:
+        return cover
+    X, Y = grid.cell_centers()
+    near = cKDTree(np.c_[X.ravel(), Y.ravel()]).query_ball_point(road.positions, cfg.rendezvous_clearance_m)
+    r, c = _cells_of(grid, road.positions)
+    cells = [np.unique(np.r_[js, ri * grid.cols + ci]).astype(int) for js, ri, ci in zip(near, r, c)]
+    town = (terrain == int(Terrain.URBAN)).ravel()
+    canopy = cover.canopy.ravel().copy()
+    in_town = np.array([town[js].any() for js in cells])
+    rv = _rendezvous(cfg, grid, terrain, cover, road.positions)
+    d = dijkstra(road.csr, directed=False, indices=np.flatnonzero(rv), min_only=True) if rv.any() \
+        else np.full(road.n_nodes, np.inf)
+    d[in_town] = 0.0  # (towns have none)
+    while (d > half).any():
+        u = int(np.argmax(d))
+        du = dijkstra(road.csr, directed=False, indices=u, limit=half)
+        cand = np.flatnonzero(np.isfinite(du) & ~in_town)
+        if not len(cand):  # (only town nodes near it)
+            d[u] = 0.0
+            continue
+        worst = np.array([canopy[cells[n]].max() for n in cand])
+        pick = int(cand[np.lexsort((du[cand], worst))[0]])
+        canopy[cells[pick]] = 0.0
+        d = np.minimum(d, dijkstra(road.csr, directed=False, indices=pick))
+    if np.array_equal(canopy, cover.canopy.ravel()):
+        return cover
+    return dataclasses.replace(cover, canopy=canopy.reshape(cover.canopy.shape))
 
 
 def _trees_round(canopy: np.ndarray, terrain: np.ndarray) -> np.ndarray:

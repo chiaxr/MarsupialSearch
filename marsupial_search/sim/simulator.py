@@ -339,6 +339,7 @@ class Simulator:
                 self.robots[rid] = _SimRobot(spec, sc.graphs[spec.robot_type])
         # Road-map mismatches the robots can see: what each has seen, or found by running into it.
         self._road, self._n_prior = road, sc.graphs[RobotType.UGV].n_nodes
+        self._rendezvous = (road if mm else sc.graphs[RobotType.UGV]).rendezvous  # true flags, by road node
         self._mismatch_ids = np.array(sorted(set(mm.blocked) | set(mm.new_nodes)), dtype=int)
         self._mismatch_tree = cKDTree(road.positions[self._mismatch_ids]) if mm else None
         self._blocked = set(mm.blocked)
@@ -580,6 +581,8 @@ class Simulator:
             why = f"{ugv_id} is moving"
         elif np.hypot(*(uav.pos - ugv.pos)) > self.scenario.docking.dock_tolerance_m:
             why = f"too far from {ugv_id} ({np.hypot(*(uav.pos - ugv.pos)):.1f} m)"
+        elif not self._at_rendezvous(ugv):
+            why = f"{ugv_id} is not at a rendezvous point"
         if why:
             return self._reject(uav.rid, why)
         uav.mode, uav.host, uav.timer = RobotMode.DOCKING, ugv_id, self.scenario.docking.dock_duration_s
@@ -596,8 +599,17 @@ class Simulator:
         ugv = self.robots[uav.host]
         if ugv.moved > _EPS:
             return self._reject(uav.rid, f"{ugv.rid} is moving")
+        if not self._at_rendezvous(ugv):
+            return self._reject(uav.rid, f"{ugv.rid} is not at a rendezvous point")
         uav.mode, uav.timer, uav.started_this_step = RobotMode.UNDOCKING, self.scenario.docking.undock_duration_s, True
         self._emit(EventType.UNDOCK_STARTED, uav.rid, ugv.rid)
+
+    def _at_rendezvous(self, ugv: _SimRobot) -> bool:
+        """May a UAV land on or take off from ``ugv`` where it stands? Anywhere, unless
+        ``DockingSpec.rendezvous_points_only``: then only at a road node that is a rendezvous point."""
+        if not self.scenario.docking.rendezvous_points_only:
+            return True
+        return ugv.at_node is not None and bool(self._rendezvous[ugv.at_node])
 
     def _advance_manoeuvres(self, dt: float) -> None:
         for uav in self.robots.values():
@@ -803,7 +815,8 @@ class Simulator:
         and nodes missing from the map with their edges. With occlusion, a road node coming into
         range is made out with the chance occlusion leaves it (``road_observability``), once per
         pass: a mismatch is found only on a node made out, and the prior-map nodes in range not
-        made out are ``hidden`` (an update whenever that set changes)."""
+        made out are ``hidden`` (an update whenever that set changes). A missing node made out comes
+        with whether it is a rendezvous point (``rendezvous``)."""
         if self._mismatch_tree is None and self._road_obs is None:
             return []
         out = []
@@ -836,8 +849,9 @@ class Simulator:
             added = sorted(n for n in new if n not in self._blocked or n >= self._n_prior)  # with an unmapped node's road
             edges = sorted({(min(n, m), max(n, m)) for n in added for m, _ in self._road.neighbors(n)})
             nodes = {m: tuple(map(float, self._road.positions[m])) for e in edges for m in e if m >= self._n_prior}
+            rendezvous = tuple(n for n in added if n >= self._n_prior and self._road.rendezvous[n])  # (looked at)
             out.append(TraversabilityUpdate(r.rid, self.time, RobotType.UGV, tuple(sorted(new & self._blocked)),
-                                            nodes, tuple(edges), hidden))
+                                            nodes, tuple(edges), hidden, rendezvous))
         return out
 
     # ------------------------------------------------------------ bookkeeping

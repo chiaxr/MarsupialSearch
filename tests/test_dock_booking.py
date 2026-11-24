@@ -38,7 +38,7 @@ def test_slot_spacing(scenario):
     setup = Simulator(scenario).setup
     cfg = BookingUavConfig()
     # A full sortie (90 % of the battery at 1.4 units/s, flying at 10 m/s) plus a stay on the dock, shared by both UAVs.
-    stay = 30.0 + 120.0 + 15.0 + 2 * cfg.stop_margin_s
+    stay = 30.0 + 60.0 + 15.0 + 2 * cfg.stop_margin_s
     assert slot_spacing(setup, cfg, 2) == pytest.approx((0.9 * 2000.0 / 1.4 + stay) / 2)
     assert slot_spacing(setup, cfg, 30) == pytest.approx(stay)  # never shorter than one stay
     assert slot_spacing(setup, BookingUavConfig(slot_s=123.0), 2) == 123.0

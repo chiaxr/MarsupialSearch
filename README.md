@@ -94,9 +94,10 @@ any scenario without exactly one UGV.
 |---|---|---|
 | `dock_duration_s` | 30 s | landing; the UGV must stand still |
 | `undock_duration_s` | 15 s | take-off; the UGV must stand still |
-| `swap_duration_s` | 120 s | battery swap after landing; the UAV can't take off before it is done |
+| `swap_duration_s` | 60 s | battery swap after landing; the UAV can't take off before it is done |
 | `swap_while_moving` | true | false: the swap only progresses while the UGV stands still |
 | `dock_tolerance_m` | 3 m | how close the UAV must be to start landing |
+| `rendezvous_points_only` | true | UAVs land and take off only at rendezvous points (§1.6); false: anywhere on the road |
 
 Spare batteries are unlimited and cost the UGV nothing. A stay on the dock (landing + swap +
 take-off) is about 3 min, during which the other UAV cannot land.
@@ -417,6 +418,28 @@ from the map are dashed blue and blocked nodes are red crosses.
 
 How the controllers use what they find is in [controllers.md](controllers.md#road-map-mismatch).
 
+**Rendezvous points.** Some road nodes are *rendezvous points*: open ground where a UAV can dock
+and undock safely. A node is one if no cell within `rendezvous_clearance_m` (25 m) of it, nor
+its own, has tree cover over `rendezvous_max_canopy` (0.1) or is in a town (buildings). The tree
+cover is the generator's, with or without `occlusion` (it then only sets these points; the
+sensors ignore it). Open ground alone leaves some maps with none (every node under trees), so
+the generator then clears the trees round the clearest road node wherever no rendezvous point is
+within half of `rendezvous_guaranteed_spacing_m` (1000 m) by road, until every node outside a town
+has one that close (0: off). Clearing changes the tree cover, and with `occlusion` what the
+sensors see, only round those nodes. On the large maps about 9–10 % of the nodes are rendezvous
+points, in runs through clearings; the small maps have 5–40. The prior map marks its own (`TraversabilityGraph.rendezvous`); a robot learns
+whether a missing node is one when it looks at it (`TraversabilityUpdate.rendezvous`, kept by
+`GraphKnowledge` and passed on with the other road finds). With `docking.rendezvous_points_only`
+(on by default) UAVs land and take off only there: the simulator refuses a dock or undock anywhere else, and the
+controllers place landings, take-offs, recoveries and standby calls on rendezvous points. If the
+next one after the battery swap is far, the UGV waits for the swap where the UAV landed (or at the
+last rendezvous point before the far one) whenever that wait is shorter than the delay; a take-off
+with none ahead waits at the route's end, the UAV riding along. Another UAV may land right after a
+take-off at the same rendezvous point (a hand-over: the plan offers it as `handover`). The UGV's
+search route does not seek them out. With it off, UAVs dock anywhere on the road.
+Plots mark them in orange (hollow on missing roads), and the scenario plot has a tree-cover
+panel with the 0.1 limit dotted.
+
 ## 2. Controllers
 
 ### 2.1 Controller interface (the deployment boundary)
@@ -648,7 +671,7 @@ python scripts/compare.py --scenario small --maps 0 1 2 3 4 --estimator plain --
 
 ### 3.4 Results
 
-All results use the semantic `car` prior, 120 s battery swaps with the UGV free to drive during
+All results use the semantic `car` prior, 120 s battery swaps (the default is now 60 s) with the UGV free to drive during
 them, UAVs flying at 10 m/s, and a 300 m radio range for every robot. Missions are reproducible
 from their seeds. Expected minutes to find the target (`cv` estimator: per team and map, one
 target-free run and 2 missions), ± the standard error over 5 maps; median and p90 are predicted

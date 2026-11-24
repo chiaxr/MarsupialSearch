@@ -98,7 +98,7 @@ class GreedyTourUav(BookingUav):
         nodes, arr, base = np.asarray(p["nodes"], int), np.asarray(p["arrive"], float), p["cur"]
         first = p["pin"] - base + 1  # land after the last promised take-off
         idx = np.arange(first, len(nodes))
-        idx = idx[arr[idx] > t_start]
+        idx = idx[(arr[idx] > t_start) & self._rv()[idx]]
         if p["free_from"] is not None:  # a standby UAV on the dock: once it can leave
             idx = idx[arr[idx] >= p["free_from"]]
         if not len(idx):

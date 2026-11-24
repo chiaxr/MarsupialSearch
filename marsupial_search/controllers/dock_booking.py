@@ -184,7 +184,7 @@ class BookingRobot(RobotController):
             self.belief.apply(upd)
             self._new_updates.append(upd)
         for upd in obs.map_updates:
-            self.roads.add(upd.blocked, upd.new_nodes, upd.new_edges)
+            self.roads.add(upd.blocked, upd.new_nodes, upd.new_edges, upd.rendezvous)
             self.hidden = upd.hidden
         if self.type == RobotType.UGV:
             reached = list(s.nodes_reached) + ([s.node] if s.node is not None else [])
@@ -319,10 +319,34 @@ class BookingUav(BookingRobot):
     def _start(self, s: RobotState) -> None:
         self.phase = "docked" if s.mode == RobotMode.DOCKED else "airborne"
 
+    def _open_handover(self) -> None:
+        """``rendezvous_points_only``: the UGV's plan offers a hand-over (``"handover"``: the pin's route
+        index and when the take-off there is done). Unless that take-off is this UAV's, it may land
+        there from then: the plan's pin is put one index back and that index's time to then."""
+        h = self.plan.get("handover")
+        if h is None or any(u == self.rid and i == h[0] for u, (i, _) in self.plan["takeoffs"].items()):
+            return
+        k = h[0] - self.plan["cur"]
+        if 0 <= k < len(self.plan["arrive"]):
+            arr = list(self.plan["arrive"])
+            arr[k] = max(arr[k], h[1])
+            self.plan.update(arrive=arr, pin=h[0] - 1)
+
+    def _rv(self) -> np.ndarray:
+        """Per local index of the UGV's route ``self.plan``: may the UAV land there? (Everywhere,
+        unless the plan lists the rendezvous points: ``DockingSpec.rendezvous_points_only``.)"""
+        n = len(self.plan["nodes"])
+        if "rv" not in self.plan:
+            return np.ones(n, dtype=bool)
+        ok = np.zeros(n, dtype=bool)
+        ok[[i for i in self.plan["rv"] if i < n]] = True
+        return ok
+
     def _ingest(self, sender: str, p: dict, t: float) -> None:
         super()._ingest(sender, p, t)
         if sender == self.ugv and "plan" in p:
             self.plan = {**p["plan"], "t": t}
+            self._open_handover()
             if "map" in p["plan"]:
                 self.roads.add(**p["plan"]["map"])
                 self.ugv_roads.add(**p["plan"]["map"])

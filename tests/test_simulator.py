@@ -129,6 +129,7 @@ def test_battery_swap_takes_its_duration_and_ends_full(line_scenario):
 
 def test_battery_swap_pauses_while_the_ugv_moves_if_it_must_stand_still():
     sc = make_line_scenario(docking=DockingSpec(dock_duration_s=10, undock_duration_s=5, swap_duration_s=100,
+                                                rendezvous_points_only=False,
                                                 swap_while_moving=False))
     sim = Simulator(sc)
     left = _fly_and_land(sim).robots["uav0"].mode_time_remaining

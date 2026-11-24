@@ -27,6 +27,8 @@ ROAD_COLOR = "#4a4a4a"
 NODE_FACE, NODE_EDGE = "white", "#333333"
 UNMAPPED_COLOR, BLOCKED_COLOR = "#1565c0", "#d62728"  # the true roads where they differ from the robots' map
 UNMAPPED_STYLE = (0, (2.5, 1.5))
+TOWN_COLOR = "#8f96a8"  # towns on the tree-cover panel
+RENDEZVOUS_COLOR = "#ff6f00"  # rendezvous points: filled on the map, hollow where the road is missing from it
 TARGET_COLOR, SIGHTED_COLOR = "gold", "#00e5ff"  # the target star, before and after a robot sees it
 SPOT_COLOR, CLEARED_COLOR = "#ffe100", "#a6a6a6"  # a false sighting's diamond, before and after it is ruled out
 UGV_COLORS = ["#c0392b", "#8e44ad", "#d35400", "#2c3e50", "#16a085"]
@@ -47,7 +49,8 @@ def _node_marker_size(ax, scenario: Scenario) -> float:
     return float(np.clip(0.45 * spacing_pt, 1.3, 4.5)) ** 2
 
 
-def draw_map(ax, scenario: Scenario, prior: bool = True, uav_grid: bool = False, road_nodes: bool = True) -> None:
+def draw_map(ax, scenario: Scenario, prior: bool = True, uav_grid: bool = False, road_nodes: bool = True,
+             rendezvous: bool = False) -> None:
     g = scenario.grid
     ax.imshow(scenario.terrain, origin="lower", extent=g.extent, cmap=_TERRAIN_CMAP, vmin=-0.5, vmax=len(Terrain) - 0.5,
               interpolation="nearest")
@@ -70,6 +73,12 @@ def draw_map(ax, scenario: Scenario, prior: bool = True, uav_grid: bool = False,
         ax.scatter(*pos[cut].T, s=14, c=BLOCKED_COLOR, alpha=0.35, linewidths=0, zorder=2.65)
     if mm.blocked:
         ax.scatter(*pos[list(mm.blocked)].T, marker="x", s=30, c=BLOCKED_COLOR, linewidths=1.4, zorder=2.7)
+    if rendezvous:  # on the map: filled; missing from it: hollow
+        mapped = np.flatnonzero(road.rendezvous)
+        ax.scatter(*road.positions[mapped].T, s=22, c=RENDEZVOUS_COLOR, edgecolors="k", linewidths=0.4, zorder=2.75)
+        if mm.rendezvous:
+            ax.scatter(*pos[list(mm.rendezvous)].T, s=22, facecolors="none", edgecolors=RENDEZVOUS_COLOR,
+                       linewidths=1.1, zorder=2.75)
     if uav_grid:
         uav = scenario.graphs[RobotType.UAV]
         ax.scatter(*uav.positions.T, s=0.5, c="#555", alpha=0.3, zorder=2)
@@ -122,6 +131,16 @@ def _mismatch_handles(scenario: Scenario) -> list:
     return out
 
 
+def _rendezvous_handles(scenario: Scenario) -> list:
+    """Legend entries for the rendezvous points (on the map, and missing from it)."""
+    out = [plt.Line2D([], [], ls="", marker="o", ms=5, mfc=RENDEZVOUS_COLOR, mec="k", mew=0.4,
+                      label="rendezvous point")]
+    if scenario.road_mismatch.rendezvous:
+        out.append(plt.Line2D([], [], ls="", marker="o", ms=5, mfc="none", mec=RENDEZVOUS_COLOR, mew=1.1,
+                              label="rendezvous point, road missing from the map"))
+    return out
+
+
 def _log10(a: np.ndarray) -> np.ndarray:
     return np.log10(np.maximum(np.asarray(a, dtype=float), 1e-300))
 
@@ -148,9 +167,60 @@ def draw_prior(ax, scenario: Scenario, cbar: bool = True) -> None:
     ax.set_title(what, fontsize=10)
 
 
+def draw_cover(ax, scenario: Scenario, cbar: bool = True) -> bool:
+    """Tree cover and town buildings (``meta["tree_cover"]``; with occlusion, what hides the target and the
+    roads), with the roads and the rendezvous points chosen from them, and the tree-cover limit for a
+    rendezvous point as a contour. False (nothing drawn) for a scenario without them."""
+    m, g = scenario.meta, scenario.grid
+    canopy = m.get("tree_cover", None if scenario.occlusion is None else scenario.occlusion.canopy)
+    if canopy is None:
+        return False
+    urban = scenario.terrain == int(Terrain.URBAN)
+    im = ax.imshow(np.where(urban, np.nan, canopy), origin="lower", extent=g.extent, cmap="Greens", vmin=0.0,
+                   vmax=1.0, interpolation="nearest")
+    ax.imshow(np.where(urban, 1.0, np.nan), origin="lower", extent=g.extent, cmap=ListedColormap([TOWN_COLOR]),
+              vmin=0.0, vmax=1.0, interpolation="nearest")
+    cfg = m.get("config")
+    if cfg is not None:
+        X, Y = g.cell_centers()
+        ax.contour(X, Y, np.where(urban, 1.0, canopy), levels=[cfg.rendezvous_max_canopy], colors="k",
+                   linewidths=0.5, linestyles="dotted", zorder=2.5)
+    road, mm = scenario.graphs[RobotType.UGV], scenario.road_mismatch
+    ax.add_collection(LineCollection(road.positions[road.edges], colors=ROAD_COLOR, linewidths=0.6, zorder=2))
+    if mm.new_nodes:
+        true = scenario.true_road(blocked=False)
+        new = true.edges[(true.edges >= road.n_nodes).any(axis=1)]
+        ax.add_collection(LineCollection(true.positions[new], colors=UNMAPPED_COLOR, linewidths=0.7,
+                                         linestyles=[UNMAPPED_STYLE], zorder=2))
+    rv = np.flatnonzero(road.rendezvous)
+    ax.scatter(*road.positions[rv].T, s=18, c=RENDEZVOUS_COLOR, edgecolors="k", linewidths=0.4, zorder=3)
+    if mm.rendezvous:
+        ax.scatter(*scenario.true_road(blocked=False).positions[list(mm.rendezvous)].T, s=18, facecolors="none",
+                   edgecolors=RENDEZVOUS_COLOR, linewidths=1.0, zorder=3)
+    ax.set_xlim(g.extent[0], g.extent[1])
+    ax.set_ylim(g.extent[2], g.extent[3])
+    ax.set_aspect("equal")
+    if cbar:
+        cb = plt.colorbar(im, ax=ax, fraction=0.046, pad=0.02)
+        cb.set_label("tree cover (canopy)", fontsize=8)
+        cb.ax.tick_params(labelsize=7)
+    sensed = "they hide the target and roads (occlusion on)" if scenario.occlusion is not None else \
+        "the sensors ignore them (occlusion off)"
+    limit = f"\ndotted line: tree cover {cfg.rendezvous_max_canopy:g}, the most a rendezvous point allows" if cfg is not None else ""
+    ax.set_title(f"tree cover and towns: {sensed}{limit}", fontsize=10)
+    ax.legend(handles=[Patch(color=TOWN_COLOR, label="town (buildings)")] + _rendezvous_handles(scenario),
+              loc="upper right", fontsize=8, framealpha=0.9)
+    return True
+
+
 def plot_scenario(scenario: Scenario, path: Optional[str] = None, show_target: bool = True):
-    fig, (ax, axp) = plt.subplots(1, 2, figsize=(17, 8.5), gridspec_kw={"width_ratios": [1, 1.08]})
-    draw_map(ax, scenario, prior=False)
+    cover = "tree_cover" in scenario.meta or scenario.occlusion is not None
+    if cover:
+        fig, (ax, axc, axp) = plt.subplots(1, 3, figsize=(25.5, 8.5), gridspec_kw={"width_ratios": [1, 1.08, 1.08]})
+        draw_cover(axc, scenario)
+    else:
+        fig, (ax, axp) = plt.subplots(1, 2, figsize=(17, 8.5), gridspec_kw={"width_ratios": [1, 1.08]})
+    draw_map(ax, scenario, prior=False, rendezvous=True)
     draw_prior(axp, scenario)
     for rid, init in scenario.init.items():
         if init.node is not None:
@@ -161,7 +231,7 @@ def plot_scenario(scenario: Scenario, path: Optional[str] = None, show_target: b
     handles = _legend_handles() + [
         plt.Line2D([], [], color=ROAD_COLOR, label="road graph edge"),
         plt.Line2D([], [], ls="", marker="o", ms=5, mfc=NODE_FACE, mec=NODE_EDGE, mew=0.6, label="UGV graph node"),
-    ] + _mismatch_handles(scenario)
+    ] + _mismatch_handles(scenario) + _rendezvous_handles(scenario)
     if show_target:
         handles.append(plt.Line2D([], [], marker="*", ls="", color=TARGET_COLOR, mec="k", ms=12, label="target"))
     ax.legend(handles=handles, loc="upper right", fontsize=8, framealpha=0.9)
@@ -169,7 +239,8 @@ def plot_scenario(scenario: Scenario, path: Optional[str] = None, show_target: b
     mm = scenario.road_mismatch
     cut = m.get("road_cutoff_nodes", 0)
     differ = f" ({len(mm.new_nodes)} missing, {len(mm.blocked)} blocked{f', {cut} cut off' if cut else ''})" if mm else ""
-    ax.set_title(f"{scenario.name}: {scenario.graphs[RobotType.UGV].n_nodes} mapped road nodes{differ}, "
+    rv = f", {m['rendezvous_nodes']} rendezvous" if "rendezvous_nodes" in m else ""
+    ax.set_title(f"{scenario.name}: {scenario.graphs[RobotType.UGV].n_nodes} mapped road nodes{differ}{rv},\n"
                  f"{m.get('road_length_m', 0) / 1e3:.0f} km roads, "
                  f"{scenario.graphs[RobotType.UAV].n_nodes} UAV nodes")
     fig.tight_layout()

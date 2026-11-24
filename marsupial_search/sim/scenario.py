@@ -30,13 +30,15 @@ class MapMismatch:
     # road nodes missing from the prior map: index (from its n_nodes on) -> position
     new_nodes: dict[int, tuple[float, float]] = field(default_factory=dict)
     new_edges: tuple[tuple[int, int], ...] = ()  # their edges
+    rendezvous: tuple[int, ...] = ()  # the missing nodes that are rendezvous points (the prior's are marked in it)
 
     def __bool__(self) -> bool:
         return bool(self.blocked or self.new_nodes)
 
     def apply(self, prior: TraversabilityGraph, blocked: bool = True) -> TraversabilityGraph:
-        """The true road graph (``blocked=False``: with the missing roads, but every node passable)."""
-        return prior.with_changes(self.blocked if blocked else (), self.new_nodes, self.new_edges)
+        """The true road graph (``blocked=False``: with the missing roads, but every node passable),
+        with every rendezvous point marked."""
+        return prior.with_changes(self.blocked if blocked else (), self.new_nodes, self.new_edges, self.rendezvous)
 
 
 @dataclass(frozen=True)
