@@ -395,3 +395,99 @@ def test_the_ugv_gives_up_on_a_landing_that_started_and_never_ended():
     assert "uav0" in ugv.bookings
     ugv._give_up_late(s, 100.0 + dock + ugv.cfg.max_late_s + 1.0)
     assert "uav0" not in ugv.bookings and not any(ugv.stops.values())
+
+
+def test_a_found_road_node_no_robot_has_looked_at_is_a_frontier_worth_some_road():
+    from marsupial_search.controllers.sortie_planner import SortieConfig, SortiePlanner
+    from marsupial_search.core import BeliefMap
+    sc = _mismatch_line()
+    prior = sc.prior.copy()
+    prior[20, :] *= 10.0  # the mapped road's row (y = 500) is likelier
+    sc = dataclasses.replace(sc, prior=prior / prior.sum())
+    setup = Simulator(sc).setup
+    on = SortiePlanner(setup, setup.robots["ugv0"], setup.robots["uav0"], SortieConfig(frontier_length_m=200.0))
+    off = SortiePlanner(setup, setup.robots["ugv0"], setup.robots["uav0"], SortieConfig())
+    assert on.road_density > 0
+    roads = GraphKnowledge(setup.graphs[RobotType.UGV])
+    roads.add(new_nodes=dict(sc.road_mismatch.new_nodes), new_edges=sc.road_mismatch.new_edges)  # 20 seen, 21 its far end
+    for P in (on, off):
+        P.set_road(roads.graph)
+    belief = BeliefMap(setup.grid, setup.prior, setup.layer_fractions)
+    belief.looked[:, 22, 5] = 0.0  # a look searched node 20's cell (125, 550), not 21's (125, 600)
+    assert on.frontiers(belief) == [21]
+    extra = on.searchable_mass(belief) - off.searchable_mass(belief)
+    cell = 24 * setup.grid.cols + 5  # node 21's
+    assert extra[:, cell].sum() == pytest.approx(extra.sum()) and 0 < extra.sum() <= on.road_density * 200.0
+    belief.looked[:, 24, 5] = 0.0  # now a robot has looked there: its road beyond is known
+    assert on.frontiers(belief) == [] and np.allclose(on.searchable_mass(belief), off.searchable_mass(belief))
+
+
+def test_a_uav_tracing_frontiers_follows_a_road_it_finds_while_it_can_land_on_time():
+    from marsupial_search.controllers.dock_booking import BookingUavConfig
+    from marsupial_search.controllers.uav_greedy_tour import GreedyTourUav
+    from marsupial_search.core import RobotMode, RobotState
+    sc = _mismatch_line()  # missing road off node 2 (125, 500): 20 at (125, 550), 21 at (125, 600)
+    sim = Simulator(sc, SimConfig())
+    uav = GreedyTourUav(BookingUavConfig(trace_frontiers_m=120.0))
+    uav.reset("uav0", sim.setup)
+    uav.roads.add(new_nodes=dict(sc.road_mismatch.new_nodes), new_edges=sc.road_mismatch.new_edges)
+    uav.road = uav.roads.graph
+    uav.planner.set_road(uav.road)
+    land = (475.0, 500.0)
+    uav.phase, uav.booking, uav.waypoints, uav.tour = "sortie", {"t_land": 200.0, "land_node": 9}, [(300.0, 450.0), land], [7]
+    s = RobotState("uav0", RobotType.UAV, (125.0, 500.0), RobotMode.ACTIVE, 1500.0, 2000.0, False, None, None, (), (), None)
+    uav._trace_frontier(s, 0.0)
+    assert uav.waypoints[0] == (125.0, 550.0) and uav.tour == [-1, 7] and uav.traced == {20}  # the nearer one first
+    uav._trace_frontier(s, 0.0)
+    assert len(uav.waypoints) == 3  # on its way to one: no other
+    uav.waypoints.pop(0), uav.tour.pop(0)  # got there and looked
+    uav.belief.looked[:, 22, 5] = 0.0
+    s = dataclasses.replace(s, position=(125.0, 550.0))
+    uav._trace_frontier(s, 10.0)
+    assert uav.waypoints[0] == (125.0, 600.0) and uav.traced == {20, 21}
+    uav.waypoints.pop(0), uav.tour.pop(0)
+    uav.traced.clear()  # 21 again, but a detour there leaves too little time to land: it keeps its tour
+    uav.booking["t_land"] = 10.0 + 38.0  # 380 m to fly at 10 m/s: straight to land is 353 m, via 21 at least 414 m
+    before = list(uav.waypoints)
+    uav._trace_frontier(s, 10.0)
+    assert uav.waypoints == before and uav.traced == set()
+
+
+def test_a_ugv_tracing_frontiers_drives_to_a_road_it_finds_while_no_uav_waits_past_its_slack():
+    from marsupial_search.controllers.ugv_timed_route import TimedRouteUgv, UgvTimedRouteConfig
+    from marsupial_search.core import RobotMode, RobotState
+    sc = _mismatch_line()  # missing road off node 2 (125, 500): 20 at (125, 550), 21 at (125, 600)
+
+    def ugv_at(start, slack_s=None):
+        ugv = TimedRouteUgv(UgvTimedRouteConfig(trace_frontiers_m=120.0))
+        ugv.reset("ugv0", Simulator(sc, SimConfig(target=False)).setup)
+        ugv.nodes, ugv.extend_failed = list(range(start, 20)), True  # keep the route as given
+        xy = tuple(ugv.road.positions[start])
+        s = RobotState("ugv0", RobotType.UGV, xy, RobotMode.ACTIVE, 1e5, 1e5, False, start, start, (), (), None)
+        b = _book(ugv, s, 5, float(ugv._times(s, 0.0)[5]), slack_s) if slack_s is not None else None
+        ugv.roads.add(new_nodes=dict(sc.road_mismatch.new_nodes), new_edges=sc.road_mismatch.new_edges)
+        ugv._check_map(s, 0.0)  # (new roads wait for the next re-plan)
+        return ugv, s, b
+
+    ugv, s, _ = ugv_at(1)  # no stop ahead: the way to the nearer frontier (100 m by road) replaces the route
+    ugv._maybe_trace(s, 0.0)
+    assert ugv.nodes[:3] == [1, 2, 20] and ugv.traced == {20} and ugv.trace_end == 2
+    ugv._replan_tail(1.0, s)  # a re-plan keeps it
+    assert ugv.nodes[:3] == [1, 2, 20]
+
+    ugv, s, b = ugv_at(2, slack_s=1.0)  # 100 m there and back would keep the UAV waiting past its slack
+    before = list(ugv.nodes)
+    ugv._maybe_trace(s, 0.0)
+    assert ugv.nodes == before and ugv.traced == set()
+
+    ugv, s, b = ugv_at(2, slack_s=1000.0)
+    t_land = b["t_land"]
+    ugv._maybe_trace(s, 0.0)
+    assert ugv.nodes[:4] == [2, 20, 2, 3] and ugv.traced == {20}
+    assert b["land_idx"] == 7 and ugv.nodes[7] == 7 and [st["kind"] for st in ugv.stops[7]] == ["land"]
+    assert b["t_land"] > t_land
+    # At 20 it sees how the road goes on: 21, the next frontier, it drives to as well.
+    ugv.cur, ugv.belief.looked[:, 22, 5] = 1, 0.0
+    s = dataclasses.replace(s, position=(125.0, 550.0), node=20, last_node=20)
+    ugv._maybe_trace(s, 10.0)
+    assert ugv.nodes[:6] == [2, 20, 21, 20, 2, 3] and ugv.traced == {20, 21} and b["land_idx"] == 9

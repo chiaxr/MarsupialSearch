@@ -41,6 +41,7 @@ controller_params:
     relocation_radius_m: 800.0     # roads covered: drive to the most UAV belief within this radius
     fill_tours: true               # unused
     rendezvous_slack_s: 60.0       # unused
+    frontier_length_m: 0.0         # > 0: a found road node no robot has looked at scores this much road's target chance (0: off)
     # dock booking: keep slot_s, stop_margin_s and uav_reserve_fraction the same as the UAVs'
     slot_s: 0.0                    # spacing of booked landings (0: automatic, see controllers.md)
     stop_margin_s: 3.0             # planned on top of each landing and take-off stop
@@ -74,6 +75,8 @@ controller_params:
     block_prior: 0.05              # ctp: prior share of road nodes blocked ...
     block_prior_weight: 20.0       # ... worth this many road nodes seen
     max_cutoff_fraction: 0.0       # ctp: blockages cut off at most this share of the mapped road nodes (the generator's road_cutoff_fraction; 1: no limit)
+    trace_frontiers_m: 0.0         # > 0: drive to the nearest frontier this far by road when no UAV waits past its slack, so it follows roads it finds (0: off)
+    trace_slack_share: 0.5         # tracing delays a landing by at most this share of the UAV's hover slack, all detours together
   ugv_ctp_route:                   # ugv_timed_route with road_planner: ctp
     # shared search settings
     uav_reserve_fraction: 0.1      # UAV energy kept in hand at landing; sets the landing spacing
@@ -86,6 +89,7 @@ controller_params:
     relocation_radius_m: 800.0     # roads covered: drive to the most UAV belief within this radius
     fill_tours: true               # unused
     rendezvous_slack_s: 60.0       # unused
+    frontier_length_m: 0.0         # > 0: a found road node no robot has looked at scores this much road's target chance (0: off)
     # dock booking: keep slot_s, stop_margin_s and uav_reserve_fraction the same as the UAVs'
     slot_s: 0.0                    # spacing of booked landings (0: automatic, see controllers.md)
     stop_margin_s: 3.0             # planned on top of each landing and take-off stop
@@ -119,6 +123,8 @@ controller_params:
     block_prior: 0.05              # ctp: prior share of road nodes blocked ...
     block_prior_weight: 20.0       # ... worth this many road nodes seen
     max_cutoff_fraction: 0.0       # ctp: blockages cut off at most this share of the mapped road nodes (the generator's road_cutoff_fraction; 1: no limit)
+    trace_frontiers_m: 0.0         # > 0: drive to the nearest frontier this far by road when no UAV waits past its slack, so it follows roads it finds (0: off)
+    trace_slack_share: 0.5         # tracing delays a landing by at most this share of the UAV's hover slack, all detours together
   uav_greedy_tour:
     # shared search settings
     uav_reserve_fraction: 0.1      # energy kept in hand at landing
@@ -131,6 +137,7 @@ controller_params:
     relocation_radius_m: 800.0     # unused
     fill_tours: true               # true: use the whole energy budget; false: keep the best-rate part of the tour
     rendezvous_slack_s: 60.0       # spare hover kept at the landing, so the UGV can divert to a sighting
+    frontier_length_m: 0.0         # > 0: a found road node no robot has looked at scores this much road's target chance (0: off)
     # dock booking: keep slot_s, stop_margin_s and uav_reserve_fraction the same as the UGV's
     slot_s: 0.0                    # spacing of booked landings (0: automatic)
     stop_margin_s: 3.0             # planned on top of each landing and take-off stop
@@ -144,6 +151,7 @@ controller_params:
     dock_retry_s: 3.0              # wait after a rejected or aborted landing
     seek_ugv: false                # out of touch at its landing and down to its reserve: fly back along the UGV's route to find it
     max_landing_risk: 1.0          # land only where the UGV's plan (ugv_ctp_route) gives at least 1 - this chance of no long detour on its way (1: anywhere)
+    trace_frontiers_m: 0.0         # > 0: in flight, detour to the nearest frontier within this distance, so it follows roads it finds (0: off)
   uav_far_scout:                   # flies high: uav_greedy_tour's keys, plus how it weighs belief
     # shared search settings
     uav_reserve_fraction: 0.1      # energy kept in hand at landing
@@ -156,6 +164,7 @@ controller_params:
     relocation_radius_m: 800.0     # unused
     fill_tours: true               # true: use the whole energy budget; false: keep the best-rate part of the tour
     rendezvous_slack_s: 60.0       # spare hover kept at the landing, so the UGV can divert to a sighting
+    frontier_length_m: 0.0         # > 0: a found road node no robot has looked at scores this much road's target chance (0: off)
     # dock booking: keep slot_s, stop_margin_s and uav_reserve_fraction the same as the UGV's
     slot_s: 0.0                    # spacing of booked landings (0: automatic)
     stop_margin_s: 3.0             # planned on top of each landing and take-off stop
@@ -169,6 +178,7 @@ controller_params:
     dock_retry_s: 3.0              # wait after a rejected or aborted landing
     seek_ugv: false                # out of touch at its landing and down to its reserve: fly back along the UGV's route to find it
     max_landing_risk: 1.0          # land only where the UGV's plan (ugv_ctp_route) gives at least 1 - this chance of no long detour on its way (1: anywhere)
+    trace_frontiers_m: 0.0         # > 0: in flight, detour to the nearest frontier within this distance, so it follows roads it finds (0: off)
     # weighing the belief its tours score (0: off)
     near_route_m: 300.0            # belief this close to the UGV's route during a sortie counts less ...
     near_route_weight: 0.25        # ... this much on the route, rising to full at near_route_m
@@ -197,6 +207,7 @@ controller_params:
     relocation_radius_m: 800.0     # unused
     fill_tours: true               # true: use the whole energy budget; false: keep the best-rate part of the tour
     rendezvous_slack_s: 60.0       # spare hover kept at the landing, so the UGV can divert to a sighting
+    frontier_length_m: 0.0         # > 0: a found road node no robot has looked at scores this much road's target chance (0: off)
     slot_s: 0.0                    # unused (it lands where the dock is free)
     stop_margin_s: 3.0             # planned on top of each landing and take-off stop
     relay: true                    # pass on the other robots' latest status to robots that lack it (marsupial_search/core/relay.py)
@@ -208,6 +219,7 @@ controller_params:
     dock_retry_s: 3.0              # wait after a rejected or aborted landing
     seek_ugv: false                # out of touch at its landing and down to its reserve: fly back along the UGV's route to find it
     max_landing_risk: 1.0          # land only where the UGV's plan (ugv_ctp_route) gives at least 1 - this chance of no long detour on its way (1: anywhere)
+    trace_frontiers_m: 0.0         # > 0: in flight, detour to the nearest frontier within this distance, so it follows roads it finds (0: off)
     # its calls
     scout_radius_m: 75.0           # called to a blockage: search UAV-grid nodes this close to the road nodes it cuts off
     scout_min_s: 60.0              # called to a blockage: fly at least this long ...
@@ -229,6 +241,7 @@ controller_params:
     relocation_radius_m: 800.0     # greedy starts: roads covered, drive to the most UAV belief within this radius
     fill_tours: true               # greedy starts: use each sortie's whole energy budget
     rendezvous_slack_s: 60.0       # spare hover budgeted at each landing
+    frontier_length_m: 0.0         # > 0: a found road node no robot has looked at scores this much road's target chance (0: off)
     slot_s: 0.0                    # unused
     stop_margin_s: 3.0             # planned on top of each landing and take-off stop
     relay: true                    # pass on the other robots' latest status to robots that lack it (marsupial_search/core/relay.py)

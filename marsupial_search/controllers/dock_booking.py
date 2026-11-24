@@ -102,6 +102,10 @@ class BookingUavConfig(DockBookingConfig):
     dock_retry_s: float = 3.0  # wait after a rejected or aborted landing
     seek_ugv: bool = False  # out of touch at its landing and down to its reserve: fly back along the UGV's route to find it
     max_landing_risk: float = 1.0  # land only where the UGV's plan gives at least 1 - this chance of no long detour on its way (1: anywhere)
+    # > 0: in flight, detour to the nearest frontier (SortiePlanner.frontiers: a road node found missing from the
+    # map that no robot has looked at) within this distance, if it can still land on time with its reserve, so a
+    # road it finds it follows. 0: off
+    trace_frontiers_m: float = 0.0
 
 
 @dataclass(frozen=True)

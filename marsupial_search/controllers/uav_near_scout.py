@@ -196,6 +196,9 @@ class NearScoutUav(GreedyTourUav):
             self._trace(s, now)
         super()._step_sortie(s, now, gs, cmds)
 
+    def _may_trace(self) -> bool:
+        return self.task is None  # making room, not answering a call
+
     def _wait_to_deliver(self, s: RobotState, now: float, cmds: list) -> bool:
         """A messenger at the point it was sent to: wait there (True) until it hears the UAV it was
         sent to (relaying does the rest), or until it must leave to land on time."""
@@ -228,18 +231,4 @@ class NearScoutUav(GreedyTourUav):
         if not front:
             return
         f = min(front, key=lambda i: dist(new[i], s.position))
-        wps, tour = [new[f]] + self.waypoints, [-1] + self.tour
-        e, v, t_land = self.spec.energy, self.spec.speed, self.booking["t_land"]
-
-        def length():
-            pts = [s.position] + wps
-            return sum(dist(a, b) for a, b in zip(pts, pts[1:]))
-        while len(wps) > 2 and length() > v * (t_land - now):
-            del wps[-2]
-            tour.pop()
-        L = length()
-        hover = max(0.0, t_land - now - L / v) + self.setup.docking.dock_duration_s
-        if L > v * (t_land - now) or \
-                s.energy - e.travel_cost(L, v) - e.hover_cost(hover) < self.cfg.uav_reserve_fraction * e.capacity:
-            return
-        self.waypoints, self.tour = wps, tour
+        self._detour(s, now, new[f])

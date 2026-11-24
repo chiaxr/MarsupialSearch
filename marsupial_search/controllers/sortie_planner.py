@@ -13,6 +13,10 @@ the orienteering one: collect the most belief, with several points per sortie.
   before the UGV's route sweeps them.
 * The UAV energy model: what a sortie may spend after hovering until the UGV reaches k,
   landing, and keeping a reserve.
+* Frontiers (``frontier_length_m``): a road node found missing from the map that no robot has
+  looked at yet is where an unknown road goes on. :meth:`SortiePlanner.searchable_mass` puts the
+  target chance of that much road there (:meth:`SortiePlanner.frontier_mass`), so routes and tours
+  that reach it, and so find how the road goes on, score it like belief.
 """
 
 from __future__ import annotations
@@ -21,6 +25,7 @@ from dataclasses import dataclass
 from typing import Optional
 
 import numpy as np
+from scipy.ndimage import uniform_filter
 
 from marsupial_search.core import BeliefMap, MissionSetup, RobotSpec, RobotType, TraversabilityGraph
 
@@ -32,6 +37,10 @@ class SortieConfig(SearchConfig):
     relocation_radius_m: float = 800.0  # roads covered: drive to the most UAV belief within this radius
     fill_tours: bool = True  # True: use the whole energy budget (OP-mD); False: keep the best-rate prefix
     rendezvous_slack_s: float = 60.0  # hover a UAV keeps spare at its landing: lets the UGV divert to a sighting
+    # > 0: each road node found missing from the map that no robot has looked at (a frontier) scores the target
+    # chance of this much road beyond it (the prior's per metre of mapped road), times the share of the area
+    # within half of it not yet searched. 0: off
+    frontier_length_m: float = 0.0
 
 
 class SortiePlanner:
@@ -48,6 +57,18 @@ class SortiePlanner:
         seen_ugv = (self.p_ugv > 0).any(1)
         self.common_layers = [int(l) for l in air if seen_ugv[l]]  # seen by either robot
         self.own_layers = [int(l) for l in air if not seen_ugv[l]]  # seen only by the UAV
+        self.n_prior = setup.graphs[RobotType.UGV].n_nodes  # nodes from here on were missing from the map
+        self.road_density = self._road_density()
+
+    def _road_density(self) -> float:
+        """The prior's target chance per metre of mapped road: the mass within UGV sensor range of
+        the mapped roads above the background (the prior's 10th percentile), over their length."""
+        prior = np.asarray(self.setup.prior, dtype=float).ravel()
+        near = np.unique(self.F_road.indices)
+        length = float(self.road.lengths.sum())
+        if length <= 0 or len(near) == 0:
+            return 0.0
+        return max(float(prior[near].sum() - np.quantile(prior, 0.1) * len(near)), 0.0) / length
 
     @staticmethod
     def detection(setup: MissionSetup, spec: RobotSpec) -> np.ndarray:
@@ -115,7 +136,48 @@ class SortiePlanner:
             r0, c0, mask = self.setup.grid.disk_window(*belief.detection_xy, self.uav.sensor.range_m)
             rr, cc = np.nonzero(mask)
             m[:, (rr + r0) * W + cc + c0] = 0.0
+        if self.cfg.frontier_length_m > 0:
+            m += self.frontier_mass(belief)
         return m
+
+    def frontiers(self, belief: BeliefMap) -> list[int]:
+        """Road nodes found missing from the map whose cell no look has searched (most of its belief
+        left): no robot has seen them, so where their road goes on is unknown."""
+        new = np.arange(self.n_prior, self.road.n_nodes)
+        new = new[~self.road.blocked[new]] if len(new) else new
+        if len(new) == 0:
+            return []
+        left = self._left(belief)
+        cells = self._cells(self.road.positions[new])
+        return [int(n) for n, c in zip(new, cells) if left[c] > 0.5]
+
+    def frontier_mass(self, belief: BeliefMap) -> np.ndarray:
+        """Per (layer, cell): at each frontier's cell, ``road_density * frontier_length_m`` times the
+        share of the area within ``frontier_length_m / 2`` of it not yet searched (a robot there would
+        have found the road too), split over the layers as the prior is."""
+        out = np.zeros_like(belief.initial_mass.reshape(len(belief.initial_mass), -1))
+        fr = self.frontiers(belief)
+        if not fr:
+            return out
+        g = self.setup.grid
+        left = self._left(belief).reshape(g.shape)
+        size = max(int(round(self.cfg.frontier_length_m / g.resolution)), 1)
+        area = uniform_filter(left, size=size, mode="constant", cval=0.0).ravel()
+        init = belief.initial_mass.reshape(len(out), -1)
+        for n, c in zip(fr, self._cells(self.road.positions[fr])):
+            share = init[:, c] / init[:, c].sum() if init[:, c].sum() > 0 else np.full(len(out), 1.0 / len(out))
+            out[:, c] += self.road_density * self.cfg.frontier_length_m * area[c] * share
+        return out
+
+    @staticmethod
+    def _left(belief: BeliefMap) -> np.ndarray:
+        """Per cell (flat): the share of its prior the looks have left (sightings aside)."""
+        init = belief.initial_mass.sum(0).ravel()
+        return np.divide(belief.looked.sum(0).ravel(), init, out=np.ones_like(init), where=init > 0)
+
+    def _cells(self, xy: np.ndarray) -> np.ndarray:
+        g = self.setup.grid
+        return np.array([r * g.cols + c for r, c in (g.world_to_cell(*p) for p in np.asarray(xy).reshape(-1, 2))], int)
 
     def ugv_sweep_times(self, route, times) -> np.ndarray:
         """Per cell, when the UGV route first sweeps it (inf: never)."""

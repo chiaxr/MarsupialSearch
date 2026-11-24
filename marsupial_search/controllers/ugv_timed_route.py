@@ -50,6 +50,13 @@ Road-map changes
     UAVs still to land (with none to come, that keeps the route no longer than planned). The
     landings stay at their nodes, put back to when the UGV now gets there; the take-offs move
     back to the first node the UGV reaches once the battery is swapped.
+Tracing (``trace_frontiers_m``)
+    From the node it is at or driving to (with no stop there), and while it pursues no sighting,
+    the UGV drives to the nearest frontier that far by road it has not driven to yet (a road node
+    found missing from the map that no robot has looked at: ``SortiePlanner.frontiers``), and on
+    to its next stop, if no UAV still to land then waits past ``trace_slack_share`` of its slack (all
+    detours together; the rest is kept for a UAV that used more energy than it booked). Seeing it shows how the
+    road goes on, often to the next frontier nearby: so it follows the roads it finds.
 Recovery
     A landing the UAV can no longer afford to wait for, one on a blocked node, and (after a
     re-route) one the UGV now gets to more than ``recover_gain_s`` late, moves to where the UGV
@@ -130,6 +137,11 @@ class UgvTimedRouteConfig(DockBookingConfig):
     block_prior: float = 0.05  # ctp: prior share of road nodes blocked ...
     block_prior_weight: float = 20.0  # ... worth this many road nodes seen
     max_cutoff_fraction: float = 0.0  # ctp: blockages cut off at most this share of the mapped road nodes (the generator's road_cutoff_fraction; 1: no limit)
+    # > 0: from the node it is at or driving to, drive to the nearest frontier (SortiePlanner.frontiers: a road node
+    # found missing from the map that no robot has looked at) this far by road, if no UAV still to land then waits
+    # past its slack, so a road it finds it follows. 0: off
+    trace_frontiers_m: float = 0.0
+    trace_slack_share: float = 0.5  # tracing delays a landing by at most this share of the UAV's hover slack, all detours together
 
     def __post_init__(self):
         if self.road_planner not in ("optimistic", "ctp"):
@@ -194,6 +206,9 @@ class TimedRouteUgv(BookingRobot):
         self.now = 0.0
         self.uav_planners: Optional[list[SortiePlanner]] = None  # per UAV, for when the search is done
         self.lead = Lead(self.cfg, self.rid)  # the sighting pursued
+        self.traced: set[int] = set()  # frontiers it has driven to (trace_frontiers_m)
+        self.trace_end = 0  # route index where a detour to a frontier with no stop after it ends (kept by re-plans)
+        self.trace_check: Optional[tuple] = None  # (head, road nodes, version) last checked for a frontier
 
     def leads(self) -> list[dict]:
         """Every sighting pursued (``Lead.log``)."""
@@ -291,7 +306,8 @@ class TimedRouteUgv(BookingRobot):
 
     def _replan_tail(self, now: float, s: RobotState) -> None:
         """Drop the route after the last promised stop (and the node being driven to), then extend."""
-        keep = max(self._pin(), self.cur + 1, self.target, self.pursuit_end if self.pursuit == "planned" else 0)
+        keep = max(self._pin(), self.cur + 1, self.target, self.pursuit_end if self.pursuit == "planned" else 0,
+                   min(self.trace_end, len(self.nodes) - 1))
         if keep + 1 < len(self.nodes):
             del self.nodes[keep + 1:]
             self.version += 1
@@ -377,6 +393,7 @@ class TimedRouteUgv(BookingRobot):
                 self.pursuit = "none"  # plan it again
         self.version += 1
         self.revision += 1
+        self.trace_end = 0
         self.target, self.sent_path = head, None
         if hit is not None and old is not None and not self.verify_due \
                 and dist(s.position, self.road.positions[hit]) <= self.cfg.call_radius_m:
@@ -390,6 +407,7 @@ class TimedRouteUgv(BookingRobot):
         ``nodes[a]`` to ``nodes[j]``; the route indices from ``j`` on shift."""
         shift = a + len(path) - 1 - j
         self.nodes[a:j + 1] = [int(n) for n in path]
+        self.trace_end = 0
         self.stops = {(i + shift if i >= j else i): sts for i, sts in self.stops.items() if sts}
         for b in self.bookings.values():
             b["land_idx"] += shift if b["land_idx"] >= j else 0
@@ -925,6 +943,7 @@ class TimedRouteUgv(BookingRobot):
         else:
             self._extend(now, s)
         self._maybe_pursue(s, now)
+        self._maybe_trace(s, now)
         self._check_verify(s, now)
         self._drive(s, now, cmds)
         if self.extend_failed and (self.lead.xy is None or self.pursuit == "done") \
@@ -1028,6 +1047,7 @@ class TimedRouteUgv(BookingRobot):
             self.pursuit_end = len(self.nodes) - 1
             self.pursuit_check = ()  # check the detour from the next step on
         self.pursuit = "planned"
+        self.trace_end = 0
         self.version += 1
         self.revision += 1
 
@@ -1072,6 +1092,67 @@ class TimedRouteUgv(BookingRobot):
                     b["off_idx"] += shift
                 b["t_land"] += max(delay, 0.0)
         self.pursuit_end = at + len(path) - 1
+        return True
+
+    def _maybe_trace(self, s: RobotState, now: float) -> None:
+        """Drive to the nearest frontier within ``trace_frontiers_m`` by road it has not driven to
+        yet (and not on its way to its next stop), from the node it is at or driving to."""
+        if self.cfg.trace_frontiers_m <= 0 or self.lead.xy is not None or self.verify_due \
+                or self.verify_call is not None:
+            return
+        at_node = s.node is not None and s.node == self.nodes[self.cur]
+        head = min(self.cur if at_node else self.cur + 1, len(self.nodes) - 1)  # the node it is at, or driving to
+        key = (head, self.road.n_nodes, self.version)
+        if self.stops.get(head) or key == self.trace_check:
+            return
+        self.trace_check = key
+        nxt = min((i for i, st in self.stops.items() if st and i > head), default=None)
+        on_way = set(self.nodes[head:len(self.nodes) if nxt is None else nxt + 1])
+        r, pos, src = self.cfg.trace_frontiers_m, self.road.positions, self.nodes[head]
+        near = sorted((dist(pos[n], pos[src]), n) for n in self.planner.frontiers(self.belief)
+                      if n not in self.traced and n not in on_way and dist(pos[n], pos[src]) <= r)
+        for _, f in near:
+            path, length = self._path(src, f)
+            if path and length <= r and self._trace_to(s, now, head, nxt, [int(n) for n in path]):
+                self.traced.add(f)
+                self.trace_check = (head, self.road.n_nodes, self.version)
+                return
+
+    def _trace_to(self, s: RobotState, now: float, at: int, nxt: Optional[int], path: list[int]) -> bool:
+        """Drive ``path`` from route index ``at``, then on to the next stop ``nxt``, if that keeps every
+        UAV still to land within ``trace_slack_share`` of its slack (with no stop ahead, the path replaces
+        the route)."""
+        if nxt is None:
+            self.nodes = self.nodes[:at] + path
+            self.trace_end = len(self.nodes) - 1
+            self.version += 1
+            self.revision += 1
+            self._extend(now, s)
+            return True
+        back, _ = self._path(path[-1], self.nodes[nxt])
+        if not back:
+            return False
+        detour = path + [int(n) for n in back[1:]]
+        delay = (self.road.path_length(detour) - self.road.path_length(self.nodes[at:nxt + 1])) / self.spec.speed
+        arr = self._times(s, now)
+        share = self.cfg.trace_slack_share  # (the rest kept for a UAV that used more energy than it booked)
+        spare = min((st["ready"] + share * st["slack"] - arr[i] for i, sts in self.stops.items() if i >= nxt
+                     for st in sts if st["kind"] == LAND), default=np.inf)  # the UGV may come this much later
+        if delay > max(spare, 0.0):
+            return False
+        shift = len(detour) - 1 - (nxt - at)
+        self.nodes = self.nodes[:at] + detour + self.nodes[nxt + 1:]
+        self.stops = {(i + shift if i >= nxt else i): st for i, st in self.stops.items()}
+        for b in self.bookings.values():
+            b["land_idx"] += shift if b["land_idx"] >= nxt else 0
+            if b["off_idx"] is not None and b["off_idx"] >= nxt:
+                b["off_idx"] += shift
+            b["t_land"] += max(delay, 0.0)
+        if self.pursuit == "planned" and self.pursuit_end >= nxt:
+            self.pursuit_end += shift
+        self.trace_end = self.trace_end + shift if self.trace_end >= nxt else self.trace_end
+        self.version += 1
+        self.revision += 1
         return True
 
     def _drive(self, s: RobotState, now: float, cmds: list) -> None:

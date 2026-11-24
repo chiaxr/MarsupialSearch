@@ -15,6 +15,13 @@ Tour
     node, arriving by the UGV's arrival time there, skipping the tours other UAVs have
     booked. Shared-layer belief counts only where the UAV is ahead of the UGV's route.
 
+Tracing (``trace_frontiers_m``)
+    In flight, the UAV detours to the nearest frontier within that distance (a road node found
+    missing from the map that no robot has looked at: :meth:`~.sortie_planner.SortiePlanner.frontiers`),
+    dropping tour nodes from the end as needed to land on time with its reserve. Looking at it shows
+    how the road goes on, often to the next frontier nearby: so it follows the roads it finds. Each
+    frontier is flown to once.
+
 The UAV assumes every UAV on the team has its specs (``slot_spacing``).
 """
 
@@ -37,6 +44,50 @@ class GreedyTourUav(BookingUav):
     def reset(self, robot_id: str, setup: MissionSetup) -> None:
         super().reset(robot_id, setup)
         self.planner = SortiePlanner(setup, setup.robots[self.ugv], self.spec, self.cfg)
+        self.traced: set[int] = set()  # frontiers it has detoured to (trace_frontiers_m)
+
+    # -------------------------------------------------------------- tracing
+    def _step_sortie(self, s: RobotState, now: float, gs: Optional[dict], cmds: list) -> None:
+        if self.cfg.trace_frontiers_m > 0 and self.booking is not None and self._may_trace():
+            self._trace_frontier(s, now)
+        super()._step_sortie(s, now, gs, cmds)
+
+    def _may_trace(self) -> bool:
+        """Whether this sortie may detour to frontiers (a subclass's errand may not)."""
+        return True
+
+    def _trace_frontier(self, s: RobotState, now: float) -> None:
+        """Detour to the nearest frontier within ``trace_frontiers_m`` it has not flown to yet."""
+        if self.tour and self.tour[0] == -1:
+            return  # on the way to one
+        r = self.cfg.trace_frontiers_m
+        near = [n for n in self.planner.frontiers(self.belief)
+                if n not in self.traced and dist(self.road.positions[n], s.position) <= r]
+        if not near:
+            return
+        f = min(near, key=lambda n: dist(self.road.positions[n], s.position))
+        if self._detour(s, now, tuple(self.road.positions[f])):
+            self.traced.add(f)
+
+    def _detour(self, s: RobotState, now: float, xy) -> bool:
+        """Fly to ``xy`` next, dropping tour nodes from the end as needed to land on time with the
+        reserve; False (and no change) if it cannot."""
+        wps, tour = [tuple(xy)] + self.waypoints, [-1] + self.tour
+        e, v, t_land = self.spec.energy, self.spec.speed, self.booking["t_land"]
+
+        def length():
+            pts = [s.position] + wps
+            return sum(dist(a, b) for a, b in zip(pts, pts[1:]))
+        while len(wps) > 2 and length() > v * (t_land - now):
+            del wps[-2]
+            tour.pop()
+        L = length()
+        hover = max(0.0, t_land - now - L / v) + self.setup.docking.dock_duration_s
+        if L > v * (t_land - now) or \
+                s.energy - e.travel_cost(L, v) - e.hover_cost(hover) < self.cfg.uav_reserve_fraction * e.capacity:
+            return False
+        self.waypoints, self.tour = wps, tour
+        return True
 
     def _map_changed(self, s: RobotState, now: float) -> None:
         self.planner.set_road(self.road)

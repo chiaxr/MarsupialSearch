@@ -691,6 +691,64 @@ current map, never on the true one. `common.bypass` takes a route round blocked 
 - **`joint_planner`.** Sees every robot's finds at once. A blocked node on the route triggers a
   re-plan, warm-started from the current plan taken round the blocked node; a road found missing
   is used from the next scheduled re-plan.
+- **Roads beyond the map (frontiers).** A *frontier* is a road node found missing from the map that
+  no robot has looked at: its cell still has most of its belief (`SortiePlanner.frontiers`). A robot
+  that looks at a node learns all its roads, with the position of the node at each one's far end
+  even out of range, so a frontier is where a found road goes on unseen. There are none at the
+  start; they come only with finds. Three ways to go after them, all off by default:
+  - *A reward* (`frontier_length_m`, any controller with a `SortiePlanner`): `searchable_mass` adds,
+    at each frontier's cell, the target chance of that much road, at the prior's rate per metre of
+    mapped road (`road_density`), times the share of the area within half that distance of it not
+    yet searched (a robot there would have found the road too). With $L$ = `frontier_length_m`,
+    $\pi$ the prior, $C_{road}$ the cells within UGV sensor range of the mapped roads (of total
+    length $\ell$), $\pi_{10}$ the prior's 10th percentile, $b$ the belief the looks leave
+    (sightings aside) and $S_L(f)$ the cells of the $L \times L$ square centred on frontier $f$,
+    the reward at $f$'s cell is
+
+    $$V(f) = \rho \, L \, a(f), \quad \rho = \frac{\max\left(0, \ \sum_{c \in C_{road}} \pi(c) - \pi_{10} |C_{road}|\right)}{\ell}, \quad a(f) = \frac{1}{|S_L(f)|} \sum_{c \in S_L(f)} \frac{b(c)}{\pi(c)}$$
+
+    split over the layers as the prior at that cell is (cells off the map count as searched in
+    $a$). It is in the belief's own unnormalised units: a frontier in unsearched ground is worth
+    $L$ metres of mapped road not yet searched (on `large_car_unmapped`, $\rho \approx 5 \times 10^{-5}$
+    per metre; a mapped road node's footprint holds about 110 m of it, so a frontier with
+    $L$ = 250 m is worth about 2.3 of them). Every UGV route and UAV tour then scores it like
+    belief, wherever it is. Tours are planned at take-off, so a UAV goes after a
+    frontier found on an earlier sortie, often across the map.
+  - *Tracing* (`trace_frontiers_m`, the UAV policies): in flight, a UAV detours to the nearest
+    frontier within that distance it has not flown to yet, dropping tour nodes from the end to
+    land on time with its reserve (as the near scout's `trace_roads`, which `_detour` it shares).
+    Looking at it shows the next stretch, often the next frontier nearby: it follows the roads it
+    finds while it can. The near scout traces only while making room, not on a call.
+  - *UGV tracing* (`ugv_timed_route`'s `trace_frontiers_m`): from the node it is at or driving to,
+    with no stop there and no sighting to pursue, the UGV drives to the nearest frontier that far
+    by road it has not driven to yet, and on to its next stop (with no stop ahead, the way there
+    replaces the route, and re-plans keep it). All its detours together may delay a landing by
+    `trace_slack_share` (half) of that UAV's hover slack. Using all of it ran a UAV flat once in 40
+    missions: it had used more energy than it booked, and the landing the UGV moved for it while
+    briefly in touch never reached it.
+
+  On `configs/large_car_unmapped.yaml` (70 % of the roads missing, the target usually by one;
+  map seeds 0–9, 2 targets each, expected time to find against all off, paired by map):
+
+  | | greedy tours (off: 228 min) | near + far scouts (off: 215 min) |
+  |---|---|---|
+  | reward, 250 m (every robot) | −44 ± 18 min, 9/10 maps faster | −28 ± 12, 9/10 |
+  | tracing, 150 m | −83 ± 14, 9/10 | −41 ± 20, 7/10 |
+  | tracing, 400 m | −106 ± 16, 10/10 | −45 ± 21, 8/10 |
+  | both (250 m, 150 m) | −125 ± 17, 10/10 | −53 ± 17, 9/10 |
+  | UGV tracing, 400 m | −15 ± 17, 7/10 | −31 ± 17, 9/10 |
+  | both + UGV tracing, 400 m | −112 ± 18, 10/10 | −57 ± 20, 8/10 |
+
+  Tracing beats the reward: it follows a road as it is found, where the reward sends tours after
+  frontiers anywhere. The two add up: the reward picks the frontiers to fly to, tracing follows
+  each one. The scouts gain less, since the near scout stays on the dock until called, and
+  tracing makes them slower on map 1 (by 30–65 min). A reward for the UGV alone did nothing
+  (maps 0–4: +6 ± 4 and +2 ± 4 min): the UGV is slow, and its route is tied to the UAVs'
+  landings. UGV tracing helps on its own, the scouts more, but adds nothing to UAV tracing and
+  the reward (+13 ± 7 min for the greedy tours, −4 ± 8 for the scouts):
+  the UAVs reach a found road first, and the UGV's detours delay their landings. Using the whole
+  slack did better on its own (−45 ± 18 and −48 ± 12), but for the flat UAV. Tracing costs the
+  controllers more time per step (about 2 ms against 1.4).
 
 ## Adding an algorithm
 
