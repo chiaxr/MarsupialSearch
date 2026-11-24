@@ -106,7 +106,7 @@ class BookingUavConfig(DockBookingConfig):
     # > 0: in flight, detour to the nearest frontier (SortiePlanner.frontiers: a road node found missing from the
     # map that no robot has looked at) within this distance, if it can still land on time with its reserve, so a
     # road it finds it follows. 0: off
-    trace_frontiers_m: float = 0.0
+    trace_frontiers_m: float = 150.0
 
 
 @dataclass(frozen=True)

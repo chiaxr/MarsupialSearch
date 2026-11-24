@@ -703,7 +703,8 @@ current map, never on the true one. `common.bypass` takes a route round blocked 
   no robot has looked at: its cell still has most of its belief (`SortiePlanner.frontiers`). A robot
   that looks at a node learns all its roads, with the position of the node at each one's far end
   even out of range, so a frontier is where a found road goes on unseen. There are none at the
-  start; they come only with finds. Three ways to go after them, all off by default:
+  start; they come only with finds. Three ways to go after them; the reward (250 m) and UAV
+  tracing (150 m) are on by default, UGV tracing is off:
   - *A reward* (`frontier_length_m`, any controller with a `SortiePlanner`): `searchable_mass` adds,
     at each frontier's cell, the target chance of that much road, at the prior's rate per metre of
     mapped road (`road_density`), times the share of the area within half that distance of it not
@@ -759,11 +760,12 @@ current map, never on the true one. `common.bypass` takes a route round blocked 
   slack did better on its own (−45 ± 18 and −48 ± 12), but for the flat UAV. Tracing costs the
   controllers more time per step (about 2 ms against 1.4).
 
-  They are off by default because they cost time on maps with only a few roads missing. On
-  `configs/large_car_mismatch.yaml` (10 % of roads missing, 5 % blocked; maps 0–19, scouts), the
-  reward (250 m, every robot) with UAV tracing (150 m) took +5.4 ± 4.0 min against both off
-  (+0.3 ± 0.4 on `small_car_scout`, 20 maps): there, a frontier is usually a short stub, worth
-  less than the belief a tour gives up to reach it.
+  The defaults are the "both" row. With no road missing from the map there are no frontiers, so
+  they change nothing there. They cost a little where only a few roads are missing: on
+  `configs/large_car_mismatch.yaml` (10 % of roads missing, 5 % blocked; maps 0–19, scouts),
+  +5.4 ± 4.0 min against both off (+0.3 ± 0.4 on `small_car_scout`, 20 maps), since a frontier
+  there is usually a short stub, worth less than the belief a tour gives up to reach it. Set
+  `frontier_length_m: 0` and `trace_frontiers_m: 0` per policy to turn them off.
 
 ## Tried and removed
 
@@ -825,7 +827,7 @@ tracing on) give the same trajectories before and after. The one exception is
   small maps, +2.3 ± 1.7 on 10 large maps with mismatches; at 600 m, −0.14 ± 0.09 and −1.2 ± 2.6.
   A call now uses frontier tracing instead, and its tour also takes in the frontiers within
   `trace_frontiers_m` of the cut-off roads (see
-  [`uav_near_scout`](#uav_near_scout-and-uav_far_scout)). With the frontier settings off (the
+  [`uav_near_scout`](#uav_near_scout-and-uav_far_scout)). With the frontier settings off (then the
   default), the change is +0.02 ± 0.03 min (small, 20 maps) and −0.8 ± 1.4 (large mismatch, 20
   maps); with them on (reward 250 m, tracing 150 m), −0.13 ± 0.12 and −12.5 ± 6.9 (faster on 11
   of 20) against `trace_roads` with the same settings.

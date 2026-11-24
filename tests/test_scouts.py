@@ -115,6 +115,14 @@ def test_a_call_the_standby_uav_never_books_is_dropped():
 
 
 # ------------------------------------------------------------------------ missions
+# The scout's calls and making room, without the frontier reward and tracing (on by default): with
+# them, the UGV's route on this map leaves the scout's second call no landing within scout_max_s,
+# so it is still away when uav1 lands and never makes room.
+NO_FRONTIERS = {"ugv_timed_route": {"frontier_length_m": 0.0},
+                "uav_near_scout": {"frontier_length_m": 0.0, "trace_frontiers_m": 0.0},
+                "uav_far_scout": {"frontier_length_m": 0.0, "trace_frontiers_m": 0.0}}
+
+
 @pytest.fixture(scope="module")
 def scout_mission():
     cfg = dataclasses.replace(small(4), target_object="car", road_unmapped_fraction=0.1, road_blocked_fraction=0.05)
@@ -132,7 +140,7 @@ def scout_mission():
     NearScoutUav.plan_sortie = plan
     try:
         res = Simulator(sc, SimConfig(radio=RadioConfig(range_m={t: 300.0 for t in RobotType}))) \
-            .run(make_team(SCOUT_TEAM))
+            .run(make_team(SCOUT_TEAM, NO_FRONTIERS))
     finally:
         NearScoutUav.plan_sortie = orig
     return res, sorties

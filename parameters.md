@@ -1,156 +1,138 @@
-# Controller parameters: the UGV + near scout + far scout team
+# Controller parameters
 
-An inventory of every tunable parameter the team `{ugv0: ugv_timed_route, uav0: uav_near_scout,
-uav1: uav_far_scout}` sees (the `controller_params` of an experiment file), with its default, its
-use, whether it matters, and whether it could be trimmed.
+Every tunable setting the controllers take (the `controller_params` of an experiment file), with
+its current default, what it does and the evidence for it. The focus is the scout team
+`{ugv0: ugv_timed_route, uav0: uav_near_scout, uav1: uav_far_scout}`; the greedy team and
+`joint_planner` share most of these. `configs/example.yaml` lists every key with its default, and
+`controllers.md` explains each mechanism (its *Tried and removed* section records what was cut
+and why).
 
-There are 69 distinct parameter names (73 counting the far scout's own copies of `block_prior`,
-`block_prior_weight` and `max_cutoff_fraction`, and the UGV's own `trace_frontiers_m`). The team's
-YAML exposes **111 settings**: the UGV policy takes 42, the near scout 31 and the far scout 38.
-Much of that is inheritance: every policy accepts the shared `SearchConfig` / `SortieConfig`
-fields, even ones it never reads. `configs/small_car_scout.yaml` sets no `controller_params`, so
-the team runs entirely on the code defaults below.
+**Size.** The scout team's YAML takes **67 settings** under 42 distinct names: the UGV policy
+takes 31, the near scout 20 and the far scout 16. Before the trim it took 111 under 69 names.
 
-**Status (2026-11-24).** The tables below are the inventory *before* the first trim. Since then:
+## Defaults in use
 
-- Merged: `hover_margin_s` into `rendezvous_slack_s` (now 90 s); `sync_resend_s` and
-  `route_resend_s` into `relay_period_s`; `partner_stale_s` and `uav_stale_s` into `stale_s`.
-- Hard-coded on: `pursue_sightings`, `fill_tours`, `relay`, `messenger`.
-- Derived or tied: `abort_reserve_fraction` (half of `uav_reserve_fraction`); `call_reach_m` and
-  `call_gain_m` (2 and 0.8 times `call_radius_m`); `pocket_weight` (folded in as "counts twice");
-  `relocation_radius_m` (the radius of a disc one full sortie sweeps, about 700 m).
-- Deleted: `seek_ugv`, the 12 far-scout recon options, `confirm_scale_s`, `belief_radius_m`,
-  `trace_roads` and `trace_radius_m` (a blockage call now uses frontier tracing,
-  `trace_frontiers_m`).
-- Renamed: the far scout's `near_route_m`, `near_route_weight` to `near_ugv_route_m`,
-  `near_ugv_route_weight`.
+- **Teams.** `DEFAULT_TEAM` (a robot with no policy named) is `ugv_timed_route` with two
+  `uav_greedy_tour` UAVs; the scripts' default `teams` are `joint_planner` and that team. The
+  scout configs (`small_car_scout`, `small_car_verify`, `large_car_mismatch`,
+  `large_car_unmapped`) add the scout team. `ugv_ctp_route` is `ugv_timed_route` with
+  `road_planner: ctp`.
+- **Overrides in the shipped configs.** Every config runs on the code defaults below, except
+  `small_car_cutoff.yaml` and `small_hiker_occluded.yaml`, which set `ugv_ctp_route:
+  {max_cutoff_fraction: 0.1}` to match their `road_cutoff_fraction`.
+- **On by default:** relaying, the messenger, pursuing sightings, verifying from the air (only
+  acts with `sim.confirm_by`), the frontier reward (`frontier_length_m: 250`) and UAV frontier
+  tracing (`trace_frontiers_m: 150`, both scouts and the greedy UAVs, including the near scout's
+  blockage calls).
+- **Off by default:** UGV frontier tracing, the CTP road planner and its options, landing only
+  where the CTP plan is safe (`max_landing_risk`).
+- **Frontier settings act only where roads are missing from the map.** With no road missing
+  there are no frontiers, so they change nothing on `small_car`, `large_car`, `small_hiker`.
 
-`controllers.md` (*Tried and removed*) records what each removed option did and why it went.
+**Columns.** *Who* is the policy that reads it: U = `ugv_timed_route`, N = `uav_near_scout`, F =
+`uav_far_scout`. *Evidence* is a measured result (paired by map; ± is the standard error) or,
+marked *untested*, a judgement from the setting's role.
 
-**Columns**
+## Shared search settings (`SearchConfig`, `SortieConfig`)
 
-- **who**: the policy that reads it. U = `ugv_timed_route`, N = `uav_near_scout`, F = `uav_far_scout`.
-- **active**: whether it changes behaviour at the defaults on `small_car_scout` (5 % blocked road
-  nodes, 10 % unmapped, no false alarms, empty `sim.confirm_by`, `sim.confirm_test: range`).
-- **importance**: effects are measured results recorded in `controllers.md`, `README.md` and the
-  commit messages (paired by map). *Untested* means the grade is a judgement from the parameter's
-  role in the code, not a measurement.
-- **trim?**: *Keep*; *Merge* (with another parameter); *Constant* (fix in code); *Derive* (compute
-  from other settings); *Hard-code on* (drop the switch, keep the behaviour); *Delete* (remove the
-  option and its code).
+| param | default | who | use | evidence |
+|---|---|---|---|---|
+| `uav_reserve_fraction` | 0.10 | U N F | energy a UAV keeps at landing; sets the landing spacing. A UAV drops the rest of its tour below half of it | **High** (safety and pacing). U, N and F must agree |
+| `belief_distance_offset_m` | 100 | U N F | the next road node or tour node scores belief / (distance + offset) | **Med–High**, untested |
+| `lead_pursue_p`, `lead_drop_p` | 0.5, 0.1 | U | start and stop pursuing an uncertain sighting | matters only with false alarms; untested |
+| `rendezvous_slack_s` | 90 | N F (U with CTP) | hover a UAV budgets at each landing beyond the dock itself: a margin for a late UGV and room for it to divert | Med, untested (was 60 + 30 s hover margin) |
+| `frontier_length_m` | **250** | U N F | a found road node no robot has looked at scores this much road's target chance | `large_car_unmapped`: −28 ± 12 min for the scouts alone, −53 ± 17 with UAV tracing. `large_car_mismatch`: +5.4 ± 4.0 with tracing |
 
-## Shared search settings (accepted by all policies)
+## Dock booking and comms (`DockBookingConfig`, `BookingUavConfig`)
 
-| param | default | who | use | active | importance | trim? |
-|---|---|---|---|---|---|---|
-| `uav_reserve_fraction` | 0.10 | U N F | energy left at landing; sets the landing spacing | yes | **High** (safety and pacing) | Keep. Make it one team-level setting, since U, N and F must agree |
-| `hover_margin_s` | 30 | N F (U only with CTP) | extra hover budgeted at landing | yes | Med | **Merge** with `rendezvous_slack_s`. Every reader uses only their sum, so merging changes nothing |
-| `rendezvous_slack_s` | 60 | N F (U only with CTP) | spare hover so the UGV can divert to a sighting | yes | Med | Merge (above) |
-| `belief_radius_m` | 1500 | U | radius for picking the UGV's next road node | yes (does nothing on the 1.5 km small map) | Low, untested | Constant |
-| `belief_distance_offset_m` | 100 | U N F | next node scored as belief / (distance + offset) | yes | **Med–High**, untested | Keep, or tie it to sensor range |
-| `pursue_sightings` | true | U | UGV drives over to confirm sightings | yes | Core behaviour | Hard-code on |
-| `lead_pursue_p`, `lead_drop_p` | 0.5, 0.1 | U | when to start and stop pursuing an uncertain sighting | no (only with false alarms) | Med with false alarms, untested | Keep |
-| `relocation_radius_m` | 800 | U | when nearby roads are covered, drive to UAV belief within this radius | yes | Low, untested | Constant |
-| `fill_tours` | true | N F | use the whole energy budget vs. only the best-rate part of the tour | yes | untested | Hard-code on |
-| `frontier_length_m` | 0 | U N F | reward for found road nodes no robot has looked at | off | **High on unmapped maps** (−28 ± 12 min for the scouts at 250 m) | Keep; turn on for unmapped scenarios |
+| param | default | who | use | evidence |
+|---|---|---|---|---|
+| `slot_s` | 0 (auto) | U F | landing-spacing override (0: one UAV flight / number of UAVs) | Low |
+| `stop_margin_s` | 3 | U N F | padding on each landing and take-off stop | Low |
+| `relay_period_s` | 5 | U N F | relay a status to a neighbour whose copy is this much older; also how often a plan or a belief sync is re-sent | Low |
+| `stale_s` | 10 | U N F | another robot's status older than this: out of touch | Low |
+| `plan_lead_s` | 30 | N F | book a sortie this long before its take-off | Low–Med, untested |
+| `dock_retry_s` | 3 | N F | wait after a rejected or aborted landing | Low |
+| `max_landing_risk` | 1.0 | N F | land only where the CTP plan gives at least 1 − this chance of no long detour (1: anywhere) | needs `ugv_ctp_route`; halves UAVs lost but costs 17 min |
+| `trace_frontiers_m` | **150** | N F | in flight, detour to the nearest frontier within this distance; on a near scout's blockage call, its tour also takes in the frontiers this close to the cut-off roads | `large_car_unmapped`: −41 ± 20 min for the scouts alone. On calls, against the old `trace_roads` with the same settings: −12.5 ± 6.9 min (`large_car_mismatch`) |
 
-## Dock booking and comms
+## UGV (`ugv_timed_route`, `ugv_ctp_route`)
 
-| param | default | who | use | active | importance | trim? |
-|---|---|---|---|---|---|---|
-| `slot_s` | 0 (auto) | U F | landing-spacing override | auto | Low | Delete the override |
-| `stop_margin_s` | 3 | U N F | padding on each landing and take-off stop | yes | Low | Constant |
-| `relay` | true | U N F | store-and-forward of robot status | yes | Med: −2.0 ± 1.0 min, UAVs lost 27 → 24; the messenger needs it | Hard-code on |
-| `relay_period_s`, `sync_resend_s`, `route_resend_s` | 5 each | U N F | resend periods | yes | Low | **Merge** into one comms period |
-| `partner_stale_s` (N F), `uav_stale_s` (U) | 10 each | U N F | the same idea from each side: out of touch after 10 s | yes | Low | **Merge** |
-| `plan_lead_s` | 30 | N F | book the next sortie this long before take-off | yes | Low–Med, untested | Constant |
-| `abort_reserve_fraction` | 0.05 | N F | energy level at which to abort the rest of a tour | yes | Low (safety) | Derive as `uav_reserve_fraction` / 2 |
-| `dock_retry_s` | 3 | N F | wait after a rejected landing | yes | Low | Constant |
-| `seek_ugv` | false | N F | out of touch: fly back along the route to find the UGV | off | **None**: saved no UAVs, +0.3 min | **Delete** |
-| `max_landing_risk` | 1.0 | N F | land only on low-risk route stops (needs the CTP UGV) | no effect (optimistic UGV) | halves UAVs lost but costs 17 min | Keep only if CTP stays |
-| `trace_frontiers_m` (UAV) | 0 | N (only while making room) F | in flight, detour to the nearest frontier | off | **High on unmapped maps** (−41 to −45 min for the scouts) | Keep; turn on for unmapped scenarios |
+| param | default | use | evidence |
+|---|---|---|---|
+| `route_horizon_s` | 0 (auto) | how far ahead the route is kept planned (0: one slot per UAV, plus one, plus a full UAV flight) | Low |
+| `route_replan_s` | 60 | re-plan the unpromised part of the route this often | Med, untested |
+| `max_late_s` | 120 | give up on a UAV this long past its landing time and slack | Low (safety) |
+| `recover_gain_s` | 60 | after a re-route, move a late landing if it lands the UAV this much sooner | Low–Med, untested |
+| `call_radius_m` | 250 | call the near scout for road nodes within 2× this by road that a blockage puts 0.8× this further away, or cuts off | Med, untested |
+| `call_min_belief` | 0.005 | ... if the belief round them reaches this (round nodes out of reach: twice) | Med, untested |
+| `call_timeout_s` | 15 | a called scout with no landing booked by then stays docked | Low |
+| `verify` | true | a sighting the UGV cannot reach is verified from the air (needs `sim.confirm_by`) | only acts with `confirm_by` |
+| `verify_radius_m`, `verify_detour_m` | 500, 300 | call the verifier from where the UGV is, if this close, once a blockage makes the drive this much longer | only with `confirm_by`; untested |
+| `pursue_passes` | 3 | passes at a sighting a look may miss (`sim.confirm_test: sighting`) | Low |
+| `road_planner` | optimistic | `optimistic` (shortest paths on the known map) or `ctp` (Canadian Traveller's Problem) | CTP: −3.5 to −4.8 min with cut-offs, about 0 otherwise |
+| `ctp_samples`, `ctp_reuse_s` | 16, 60 | CTP: blockage scenarios per decision, and how long a planned way is re-used | Low |
+| `ctp_search_legs`, `ctp_belief_weight` | false, 1.0 | CTP on the search route's legs too | **None** (+0.1 and +2.8 min); candidates to delete |
+| `block_prior`, `block_prior_weight` | 0.05, 20 | CTP: prior share of road nodes blocked, worth this many road nodes seen | Med for CTP |
+| `max_cutoff_fraction` | 0 | CTP: blockages cut off at most this share of the mapped road nodes (match the scenario's `road_cutoff_fraction`) | set in the cut-off configs |
+| `trace_frontiers_m` | 0 (off) | drive to the nearest frontier this far by road, if no UAV waits past `trace_slack_share` of its slack | −31 ± 17 min alone for the scouts, −4 ± 8 on top of the reward and UAV tracing (which are now on) |
+| `trace_slack_share` | 0.5 | UGV tracing delays a landing by at most this share of the UAV's slack | 1.0 ran a UAV flat once in 40 missions |
 
-## UGV route (`ugv_timed_route`)
-
-| param | default | use | active | importance | trim? |
-|---|---|---|---|---|---|
-| `route_horizon_s` | 0 (auto) | how far ahead the route is planned | auto | Low | Delete the override |
-| `route_replan_s` | 60 | re-plan period | yes | Med, untested | Keep, sweep it |
-| `max_late_s` | 120 | give up on a late UAV | yes | Low (safety) | Constant |
-| `recover_gain_s` | 60 | move a late landing if it saves this much | yes | Low–Med, untested | Constant |
-| `call_radius_m`, `call_reach_m`, `call_gain_m` | 250, 500, 200 | when a blockage justifies calling the near scout | yes | Med, untested | Six knobs for one decision (these three and the next three). Keep `call_radius_m` and `call_min_belief`; tie reach and gain to the radius |
-| `call_min_belief`, `pocket_weight` | 0.005, 2 | belief threshold for a call, and extra weight on cut-off belief | yes | Med / Low | Keep the threshold; fold in `pocket_weight` |
-| `call_timeout_s` | 15 | a called scout that hasn't booked a landing stays docked | yes | Low | Constant |
-| `messenger` | true | send the near scout to a UAV that is out of touch | yes | **High**: UAVs lost 18 → 6 | Hard-code on |
-| `verify`, `verify_radius_m`, `verify_detour_m` | true, 500, 300 | near scout verifies sightings the UGV can't reach | no (`confirm_by` is empty) | Med, only with `confirm_by` | Drop the switch (`confirm_by` already implies it); keep the two distances |
-| `pursue_passes` | 3 | retries at a missed sighting | no (`confirm_test` is `range`) | Low | Constant |
-| `road_planner` | optimistic | optimistic vs. CTP road planning | optimistic | CTP: −3.5 to −4.8 min with cut-offs, about 0 otherwise | Keep as an option |
-| `ctp_samples`, `ctp_reuse_s` | 16, 60 | CTP sample count and path cache | no | Low | Constants |
-| `ctp_search_legs`, `ctp_belief_weight` | false, 1.0 | CTP on the search legs too | no | **None** (+0.1, +2.8 min) | **Delete** |
-| `block_prior`, `block_prior_weight`, `max_cutoff_fraction` | 0.05, 20, 0 | CTP blockage prior | no | Med for CTP | Keep if CTP stays; `max_cutoff_fraction` should come from the scenario |
-| `trace_frontiers_m` (UGV), `trace_slack_share` | 0, 0.5 | UGV detours to follow found roads | off | −31 ± 17 min alone for the scouts, but only −4 ± 8 on top of UAV tracing plus the reward | Delete if UAV tracing is adopted |
+Derived in code: the call's reach and gain (2× and 0.8× `call_radius_m`), and when the roads in
+reach are covered, the radius the UGV relocates within (a disc the size of one full sortie's
+sweep, about 700 m).
 
 ## Near scout (`uav_near_scout`)
 
-| param | default | use | importance | trim? |
-|---|---|---|---|---|
-| `scout_radius_m` | 75 | search radius around cut-off road nodes | Med, untested | Keep, or derive from sensor range |
-| `scout_min_s`, `scout_max_s`, `cover_fraction` | 60, 600, 0.9 | when to land after a blockage call | Low–Med, untested | Three knobs for one decision; keep `cover_fraction` and `scout_max_s` |
-| `trace_roads`, `trace_radius_m` | true, 200 | follow unmapped roads near the blockage | untested | Drop the switch |
-| `nearby_m` | 300 | width of the search band along the route while making room | Med, untested | **Merge** with the far scout's `near_ugv_route_m` (also 300 m, the same idea) |
-| `deliver_wait_s` | 180 | how long a messenger waits for the other UAV | Low | Constant |
+| param | default | use | evidence |
+|---|---|---|---|
+| `scout_radius_m` | 75 | on a blockage call, search UAV-grid nodes this close to the cut-off road nodes (75 = UGV sensor 55 + its own 20: every node whose look overlaps the strip the UGV would have searched) | 150 m: −5.3 ± 3.8 min on 10 large maps, +0.0 ± 0.4 on 20 small; 300 m: −3.3 ± 3.2 and −0.4 ± 0.4. Leans faster, not significant |
+| `scout_min_s`, `scout_max_s` | 60, 600 | on a call, fly at least this long, and judge cover against the longest tour landing within this | Low–Med, untested |
+| `cover_fraction` | 0.9 | land at the first stop by which the tour sweeps this share of what the longest would | Low–Med, untested. Calls fly a median 225 s (small) and 433 s (large) of a 1200 s battery, hovering 1 % of it |
+| `nearby_m` | 300 | making room: search UAV-grid nodes this close to the UGV's route until it lands back (a leash: about 30 s of flight) | Med, untested |
+| `deliver_wait_s` | 180 | a messenger's landing leaves it this long to wait for the UAV it was sent to | Low |
 
 ## Far scout (`uav_far_scout`)
 
-| param | default | use | importance | trim? |
-|---|---|---|---|---|
-| `near_ugv_route_m`, `near_ugv_route_weight` | 300, 0.25 | discount belief near the UGV's route | **High**: −13.5 ± 8.0 min (large), −1.5 ± 1.4 (small) | Keep |
-| `recon_weight`, `recon_from_s`, `recon_to_s`, `recon_window`, `recon_react_s`, `recon_horizon_s`, `recon_mode`, `recon_floor`, `recon_belief_s`, and its own `block_prior`, `block_prior_weight`, `max_cutoff_fraction` | off (`recon_weight: 0`) | road reconnaissance (12 params) | **None** across 4 experiments | **Delete** |
-| `confirm_scale_s` | 0 | discount belief by the UGV's drive to confirm a sighting there | **None** (+1.2 ± 12.1 min) | **Delete** |
+| param | default | use | evidence |
+|---|---|---|---|
+| `near_ugv_route_m`, `near_ugv_route_weight` | 300, 0.25 | belief near the UGV's route during a sortie counts this much on the route, rising to full at this distance (0: off) | **High**: −13.5 ± 8.0 min (30 large maps), −1.5 ± 1.4 (10 small) |
+
+## `joint_planner` (the centralised oracle)
+
+It takes the shared search and dock settings (`slot_s`, `relay_period_s` and `stale_s` unused),
+plus `horizon_s` 2700, `replan_s` 120, `iterations` 1000, `anneal_t0` 0.002,
+`sighting_delay_weight` 1.0, `insert_radius_m` 400, `verify` true, `pursue_passes` 3, `seed` 0.
+The frontier reward default (250) applies to its planner too; it was not measured with it.
 
 ## Accepted but never read by that policy
 
-- **UGV:** `fill_tours`. Also `hover_margin_s` and `rendezvous_slack_s`, unless the CTP planner is
-  on (it reads their sum for the per-stop `clear` probabilities). `configs/example.yaml` marks
-  these two as "unused" for the UGV, which is not quite right with CTP.
-- **Both scouts:** `belief_radius_m`, `pursue_sightings`, `lead_pursue_p`, `lead_drop_p`,
-  `relocation_radius_m`.
-- **Near scout:** `slot_s`.
+- **Both scouts and the greedy UAVs:** `lead_pursue_p`, `lead_drop_p`.
+- **Near scout:** `slot_s` (it lands where the dock is free).
+- **UGV:** `rendezvous_slack_s`, unless the CTP planner is on.
 
-The cause is that the config classes all inherit from one shared base. Splitting it removes these
-keys without changing any behaviour.
+The config classes inherit from one shared base, so every policy accepts these keys.
 
-## Where trimming lands
+## Changes since the first inventory (2026-11-24)
 
-- **Delete, measured no gain (16):** the 12 recon options, `confirm_scale_s`, `seek_ugv`,
-  `ctp_search_legs`, `ctp_belief_weight`.
-- **Merge, no or almost no behaviour change (about 5):** hover margin with slack, the two stale
-  timeouts, the three resend periods, `nearby_m` with `near_ugv_route_m`.
-- **Fix as constants or derive (about 12):** `stop_margin_s`, the retry and timeout timers,
-  `slot_s`, `route_horizon_s`, `plan_lead_s`, `abort_reserve_fraction`, `belief_radius_m`,
-  `relocation_radius_m`, `max_late_s`, `recover_gain_s`, `pursue_passes`, `deliver_wait_s`,
-  `ctp_samples`, `ctp_reuse_s`.
-- **Hard-code on (6 switches):** `pursue_sightings`, `relay`, `messenger`, `fill_tours`,
-  `trace_roads`, `verify`.
-- **Result:** about 30 names remain, and each robot sees roughly 10–15 once the unread fields are
-  hidden.
+- **Merged:** `hover_margin_s` into `rendezvous_slack_s` (now 90 s); `sync_resend_s` and
+  `route_resend_s` into `relay_period_s`; `partner_stale_s` and `uav_stale_s` into `stale_s`.
+- **Always on (switch removed):** `pursue_sightings`, `fill_tours`, `relay`, `messenger`.
+- **Derived or tied:** `abort_reserve_fraction` (half of `uav_reserve_fraction`), `call_reach_m`
+  and `call_gain_m` (2× and 0.8× `call_radius_m`), `pocket_weight` (folded in as "counts
+  twice"), `relocation_radius_m` (one sortie's sweep).
+- **Deleted:** `seek_ugv`; the far scout's 12 recon options and `confirm_scale_s`;
+  `belief_radius_m`; `trace_roads` and `trace_radius_m` (a blockage call uses frontier tracing).
+- **Renamed:** `near_route_*` to `near_ugv_route_*`.
+- **Defaults changed:** `frontier_length_m` 0 → 250 and the UAVs' `trace_frontiers_m` 0 → 150.
 
-The parameters that matter, or are measured to matter:
+## Still open
 
-- `uav_reserve_fraction`
-- the merged landing slack (`hover_margin_s` + `rendezvous_slack_s`)
-- `belief_distance_offset_m`
-- `near_ugv_route_m` and `near_ugv_route_weight`
-- `frontier_length_m` and `trace_frontiers_m`, on unmapped maps
-- `call_min_belief` and `call_radius_m`
-- `route_replan_s`
-- `lead_pursue_p` and `lead_drop_p`, with false alarms
-- the CTP prior (`block_prior`, `block_prior_weight`), if CTP stays
-
-## Caveats
-
-- The *Constant* and *Merge* calls for untested parameters are judgement. A one-at-a-time
-  sensitivity sweep on `small_car_scout` before cutting them would confirm it. The 16 deletions
-  already have measurements behind them.
-- There are only three hard-coded constants in the controllers (`ctp.MIN_COST_FRACTION`,
-  `belief.GATE_SIGMAS`, `belief.LIKENESS_POINTS`), so no further knobs are hiding in the code.
+- `ctp_search_legs` and `ctp_belief_weight` showed no gain and could go.
+- `scout_radius_m`: a wider radius leans faster on large maps; a 30-map test would settle whether
+  to raise it or derive it from the two sensor ranges.
+- UGV tracing (`trace_frontiers_m`, `trace_slack_share`) adds little on top of the reward and UAV
+  tracing, which are now on; a candidate to delete.
+- Timers and margins (`stop_margin_s`, `dock_retry_s`, `call_timeout_s`, `max_late_s`,
+  `deliver_wait_s`, `plan_lead_s`, `recover_gain_s`) and the auto overrides (`slot_s`,
+  `route_horizon_s`) could become constants; none has been swept.

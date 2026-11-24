@@ -469,7 +469,7 @@ def test_a_found_road_node_no_robot_has_looked_at_is_a_frontier_worth_some_road(
     sc = dataclasses.replace(sc, prior=prior / prior.sum())
     setup = Simulator(sc).setup
     on = SortiePlanner(setup, setup.robots["ugv0"], setup.robots["uav0"], SortieConfig(frontier_length_m=200.0))
-    off = SortiePlanner(setup, setup.robots["ugv0"], setup.robots["uav0"], SortieConfig())
+    off = SortiePlanner(setup, setup.robots["ugv0"], setup.robots["uav0"], SortieConfig(frontier_length_m=0.0))
     assert on.road_density > 0
     roads = GraphKnowledge(setup.graphs[RobotType.UGV])
     roads.add(new_nodes=dict(sc.road_mismatch.new_nodes), new_edges=sc.road_mismatch.new_edges)  # 20 seen, 21 its far end

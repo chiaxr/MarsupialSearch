@@ -40,7 +40,7 @@ class SortieConfig(SearchConfig):
     # > 0: each road node found missing from the map that no robot has looked at (a frontier) scores the target
     # chance of this much road beyond it (the prior's per metre of mapped road), times the share of the area
     # within half of it not yet searched. 0: off
-    frontier_length_m: float = 0.0
+    frontier_length_m: float = 250.0
 
 
 class SortiePlanner:
