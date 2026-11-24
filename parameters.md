@@ -7,8 +7,8 @@ its current default, what it does and the evidence for it. The focus is the scou
 `controllers.md` explains each mechanism (its *Tried and removed* section records what was cut
 and why).
 
-**Size.** The scout team's YAML takes **67 settings** under 42 distinct names: the UGV policy
-takes 31, the near scout 20 and the far scout 16. Before the trim it took 111 under 69 names.
+**Size.** The scout team's YAML takes **66 settings** under 41 distinct names: the UGV policy
+takes 31, the near scout 19 and the far scout 16. Before the trim it took 111 under 69 names.
 
 ## Defaults in use
 
@@ -86,11 +86,16 @@ sweep, about 700 m).
 
 | param | default | use | evidence |
 |---|---|---|---|
-| `scout_radius_m` | 75 | on a blockage call, search UAV-grid nodes this close to the cut-off road nodes (75 = UGV sensor 55 + its own 20: every node whose look overlaps the strip the UGV would have searched) | 150 m: −5.3 ± 3.8 min on 10 large maps, +0.0 ± 0.4 on 20 small; 300 m: −3.3 ± 3.2 and −0.4 ± 0.4. Leans faster, not significant |
 | `scout_min_s`, `scout_max_s` | 60, 600 | on a call, fly at least this long, and judge cover against the longest tour landing within this | Low–Med, untested |
 | `cover_fraction` | 0.9 | land at the first stop by which the tour sweeps this share of what the longest would | Low–Med, untested. Calls fly a median 225 s (small) and 433 s (large) of a 1200 s battery, hovering 1 % of it |
-| `nearby_m` | 300 | making room: search UAV-grid nodes this close to the UGV's route until it lands back (a leash: about 30 s of flight) | Med, untested |
+| `nearby_m` | 300 | making room: search UAV-grid nodes this close to the UGV's route until it lands back (a leash: about 30 s of flight) | With rendezvous points, no leash against 300 m: +0.09 ± 0.06 min (`small_car_scout`, 20 maps), −1.4 ± 1.9 (`large_car_mismatch`, 20), +9.0 ± 6.0 (`large_car_partial`, 10). Without it, 60–71 % of making-room tours go past 300 m (median 450 m, p90 1.5–2.2 km), so it binds, but no gain shown either way |
 | `deliver_wait_s` | 180 | a messenger's landing leaves it this long to wait for the UAV it was sent to | Low |
+
+Derived in code: on a blockage call it searches UAV-grid nodes within the UGV's sensor range plus
+its own (55 + 20 = 75 m) of the cut-off road nodes, every node whose look overlaps the strip the UGV
+would have searched. It sets the strip's width; the call's reach (500 m by road) sets how far past
+the blockage it goes. (Was `scout_radius_m`; 150 m: −5.3 ± 3.8 min on 10 large maps, +0.0 ± 0.4 on
+20 small; 300 m: −3.3 ± 3.2 and −0.4 ± 0.4: leans faster, not significant.)
 
 ## Far scout (`uav_far_scout`)
 
@@ -124,13 +129,15 @@ The config classes inherit from one shared base, so every policy accepts these k
 - **Deleted:** `seek_ugv`; the far scout's 12 recon options and `confirm_scale_s`;
   `belief_radius_m`; `trace_roads` and `trace_radius_m` (a blockage call uses frontier tracing).
 - **Renamed:** `near_route_*` to `near_ugv_route_*`.
+- **Derived (later):** `scout_radius_m`, the UGV's sensor range plus the near scout's (75 m in every
+  config with a near scout).
 - **Defaults changed:** `frontier_length_m` 0 → 250 and the UAVs' `trace_frontiers_m` 0 → 150.
 
 ## Still open
 
 - `ctp_search_legs` and `ctp_belief_weight` showed no gain and could go.
-- `scout_radius_m`: a wider radius leans faster on large maps; a 30-map test would settle whether
-  to raise it or derive it from the two sensor ranges.
+- `nearby_m`: it binds on most making-room sorties, but removing it showed no significant change
+  (leaning slower on `large_car_partial`); more large maps would settle whether to keep it.
 - UGV tracing (`trace_frontiers_m`, `trace_slack_share`) adds little on top of the reward and UAV
   tracing, which are now on; a candidate to delete.
 - Timers and margins (`stop_margin_s`, `dock_retry_s`, `call_timeout_s`, `max_late_s`,

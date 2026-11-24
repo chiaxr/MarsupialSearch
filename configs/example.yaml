@@ -158,8 +158,7 @@ controller_params:
     dock_retry_s: 3.0              # wait after a rejected or aborted landing
     max_landing_risk: 1.0          # land only where the UGV's plan (ugv_ctp_route) gives at least 1 - this chance of no long detour on its way (1: anywhere)
     trace_frontiers_m: 150.0       # > 0: in flight, detour to the nearest frontier within this distance, so it follows roads it finds; on a blockage call, its tour also takes in the frontiers this close to the cut-off road nodes (0: off)
-    # its calls
-    scout_radius_m: 75.0           # called to a blockage: search UAV-grid nodes this close to the road nodes it cuts off
+    # its calls (a blockage call searches within the UGV's sensor range plus its own of the cut-off roads: derived, not set)
     scout_min_s: 60.0              # called to a blockage: fly at least this long ...
     scout_max_s: 600.0             # ... and land once it has covered the cut-off roads (within this), if the dock allows
     cover_fraction: 0.9            # covered: its tour sweeps this share of the belief the longest one would

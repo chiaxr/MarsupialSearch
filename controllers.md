@@ -490,19 +490,30 @@ the scout configs it flies at street level with a front-facing camera (`fleet.ua
 1. **Making room.** It lands at the first route index where the dock is free (after the other
    UAV has left it) and that it can reach. Its tour is the `uav_greedy_tour` chain tour, on
    UAV-grid nodes within `nearby_m` (300 m) of the UGV's route from its take-off to its landing.
+   With rendezvous points on, making-room sorties last a median 4–12 min on the large maps, and
+   without the leash 60–71 % of their tours go past 300 m (median 450 m, p90 1.5–2.2 km from the
+   route). Yet removing it changed the time to find by no significant amount: +0.09 ± 0.06 min on
+   `small_car_scout` (20 maps), −1.4 ± 1.9 on `large_car_mismatch` (20), +9.0 ± 6.0 on
+   `large_car_partial` (10).
 2. **Called to a blockage.** It first syncs its belief with the UGV's, so it knows everything
-   any robot has searched. Its tour is the chain tour on UAV-grid nodes within `scout_radius_m`
-   (75 m) of the cut-off road nodes, picking each next node by the belief left in its footprint,
+   any robot has searched. Its tour is the chain tour on UAV-grid nodes within the scout radius
+   of the cut-off road nodes, the UGV's sensor range plus its own (55 + 20 = 75 m in the scout
+   configs): every node whose look overlaps the strip the UGV would have searched along those
+   roads. The radius sets only the strip's width; how far past the blockage it reaches is set by
+   which road nodes are cut off (within 500 m by road of the UGV, see the figure below). It picks
+   each next node by the belief left in its footprint,
    so nothing already searched. It lands at the first route index, from `scout_min_s` (60 s) on,
    by which that tour sweeps `cover_fraction` (90 %) of what the longest one it may fly
    (`scout_max_s`, 600 s) would: as soon as it has covered them.
 3. **Frontiers on a call** (with `trace_frontiers_m`, see
    [roads beyond the map](#road-map-mismatch)). Its tour may also visit UAV-grid nodes within
-   `scout_radius_m` of the frontiers within `trace_frontiers_m` of the cut-off road nodes, where
+   the scout radius of the frontiers within `trace_frontiers_m` of the cut-off road nodes, where
    roads found near the blockage go on; with the frontier reward (`frontier_length_m`) on, those
    frontiers count towards what it must cover, so it may land later to reach them. In flight it
    traces frontiers as on any sortie (not a messenger's or a verifier's). It reports the roads
    it finds like any UAV, so the UGV uses them, e.g. as a way round, from its next re-plan.
+
+   ![Called to a blockage: the near scout searches within 75 m (the UGV's 55 m sensor plus its own 20 m) of the road nodes the blockage cuts off within 500 m by road of the UGV, and of a frontier within 150 m of them; in flight it traces on to the next frontier, then lands at a rendezvous point on the UGV's way round](docs/media/blockage_scout_call.svg)
 4. **As a messenger** (`deliver`). Its tour is one UAV-grid node, the nearest to where the other
    UAV waits; it lands at the first route index that leaves it `deliver_wait_s` (180 s) there
    (else the first it can reach, and if it can reach none, it books nothing and stays on the
@@ -885,6 +896,10 @@ tracing on) give the same trajectories before and after. The one exception is
   mission on `large_car_unmapped` map 0, twice on `small_car_verify` map 1), on none of the
   other maps checked (maps 0–3 of six other configs). In the 52 missions above, 700 m and 800 m
   give the same trajectories.
+- `scout_radius_m` (75 m) is now derived: the UGV's sensor range plus the near scout's (55 + 20 m
+  in every config with a near scout, so the same 75 m). A wider radius leaned faster on large maps
+  (150 m: −5.3 ± 3.8 min on 10 maps; 300 m: −3.3 ± 3.2), not significantly, and a call now also
+  searches round the frontiers near the cut-off roads.
 
 ## Adding an algorithm
 

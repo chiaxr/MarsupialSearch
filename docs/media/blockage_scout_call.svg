@@ -1,0 +1,119 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 480" width="960" height="480" font-family="Helvetica, Arial, sans-serif" font-size="13" fill="#1f2937">
+  <defs>
+    <marker id="arrp" viewBox="0 0 10 10" refX="9" refY="5" markerUnits="userSpaceOnUse" markerWidth="10" markerHeight="10" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#7c3aed"/></marker>
+    <marker id="arrb" viewBox="0 0 10 10" refX="9" refY="5" markerUnits="userSpaceOnUse" markerWidth="10" markerHeight="10" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#2563eb"/></marker>
+  </defs>
+  <rect x="0" y="0" width="960" height="480" rx="10" fill="#ffffff"/>
+  <text x="20" y="28" font-size="15" font-weight="bold">Called to a blockage: where the near scout searches</text>
+
+  <!-- the search area: within the scout radius (UGV sensor 55 m + its own 20 m) of each cut-off node, and of F1 -->
+  <g opacity="0.22" fill="#8b5cf6">
+    <circle cx="270" cy="200" r="30"/><circle cx="310" cy="200" r="30"/><circle cx="350" cy="200" r="30"/>
+    <circle cx="270" cy="160" r="30"/><circle cx="270" cy="120" r="30"/>
+    <circle cx="380" cy="150" r="30"/>
+  </g>
+
+  <!-- roads on the map -->
+  <g stroke="#9ca3af" stroke-width="3" fill="none">
+    <line x1="40" y1="200" x2="620" y2="200"/>
+    <line x1="40" y1="340" x2="620" y2="340"/>
+    <line x1="80" y1="200" x2="80" y2="340"/>
+    <line x1="580" y1="200" x2="580" y2="340"/>
+    <line x1="270" y1="200" x2="270" y2="120"/>
+  </g>
+  <!-- a road found off the map at a cut-off node -->
+  <polyline points="350,200 380,150 430,100 470,72" fill="none" stroke="#9ca3af" stroke-width="2.5" stroke-dasharray="5 4"/>
+
+  <!-- the call's reach: 500 m by road from the UGV -->
+  <g stroke="#6b7280" stroke-width="1.2">
+    <line x1="150" y1="236" x2="350" y2="236"/><line x1="150" y1="230" x2="150" y2="242"/><line x1="350" y1="230" x2="350" y2="242"/>
+  </g>
+  <text x="250" y="256" text-anchor="middle" font-size="12" fill="#4b5563">reach: 500 m by road</text>
+
+  <!-- the UGV's way round, to the landing -->
+  <polyline points="150,208 88,208 88,332 318,332" fill="none" stroke="#2563eb" stroke-width="2" stroke-dasharray="6 4" marker-end="url(#arrb)"/>
+  <text x="200" y="364" text-anchor="middle" font-size="12" fill="#1d4ed8">the UGV's way round</text>
+
+  <!-- the near scout's tour, then frontier tracing in flight, then its landing -->
+  <polyline points="160,192 250,118 292,128 286,172 322,214 360,182 376,156" fill="none" stroke="#7c3aed" stroke-width="2.2" marker-end="url(#arrp)"/>
+  <polyline points="382,148 426,104" fill="none" stroke="#7c3aed" stroke-width="2.2" stroke-dasharray="2 4" marker-end="url(#arrp)"/>
+  <polyline points="428,108 340,326" fill="none" stroke="#7c3aed" stroke-width="1.6" stroke-dasharray="8 5" marker-end="url(#arrp)"/>
+
+  <!-- road nodes -->
+  <g fill="#ffffff" stroke="#6b7280" stroke-width="1.5">
+    <circle cx="40" cy="200" r="5"/><circle cx="80" cy="200" r="5"/><circle cx="115" cy="200" r="5"/><circle cx="190" cy="200" r="5"/>
+    <circle cx="400" cy="200" r="5"/><circle cx="450" cy="200" r="5"/><circle cx="500" cy="200" r="5"/><circle cx="540" cy="200" r="5"/><circle cx="580" cy="200" r="5"/><circle cx="620" cy="200" r="5"/>
+    <circle cx="40" cy="340" r="5"/><circle cx="80" cy="340" r="5"/><circle cx="140" cy="340" r="5"/><circle cx="200" cy="340" r="5"/><circle cx="260" cy="340" r="5"/>
+    <circle cx="400" cy="340" r="5"/><circle cx="460" cy="340" r="5"/><circle cx="520" cy="340" r="5"/><circle cx="580" cy="340" r="5"/><circle cx="620" cy="340" r="5"/>
+  </g>
+  <g fill="#f97316" stroke="#9a3412" stroke-width="1.5">
+    <circle cx="270" cy="200" r="6"/><circle cx="310" cy="200" r="6"/><circle cx="350" cy="200" r="6"/>
+    <circle cx="270" cy="160" r="6"/><circle cx="270" cy="120" r="6"/>
+  </g>
+  <!-- frontiers -->
+  <g fill="#16a34a" stroke="#14532d" stroke-width="1.2">
+    <path d="M380,142 L388,150 L380,158 L372,150 z"/>
+    <path d="M430,92 L438,100 L430,108 L422,100 z"/>
+  </g>
+  <text x="368" y="140" text-anchor="end" font-size="12" font-weight="bold" fill="#15803d">F1</text>
+  <text x="442" y="96" font-size="12" font-weight="bold" fill="#15803d">F2</text>
+
+  <!-- the scout radius on one node -->
+  <line x1="270" y1="120" x2="270" y2="90" stroke="#5b21b6" stroke-width="1.2"/>
+  <text x="276" y="100" font-size="12" fill="#5b21b6">75 m</text>
+
+  <!-- blocked node -->
+  <g stroke="#dc2626" stroke-width="4" stroke-linecap="round"><line x1="221" y1="191" x2="239" y2="209"/><line x1="239" y1="191" x2="221" y2="209"/></g>
+  <text x="230" y="184" text-anchor="middle" font-size="12" fill="#b91c1c">blocked</text>
+
+  <!-- rendezvous point where it lands -->
+  <rect x="320" y="330" width="20" height="20" rx="3" fill="#0f766e" stroke="#134e4a" stroke-width="1.2"/>
+  <text x="330" y="345" text-anchor="middle" font-size="12" font-weight="bold" fill="#ffffff">R</text>
+  <text x="350" y="372" font-size="12" fill="#0f766e">lands at a rendezvous point on the UGV's new route</text>
+
+  <!-- UGV -->
+  <rect x="136" y="191" width="28" height="18" rx="4" fill="#111827"/>
+  <text x="150" y="182" text-anchor="middle" font-weight="bold">UGV</text>
+
+  <!-- inset: why 55 + 20 m -->
+  <g transform="translate(60,400)">
+    <line x1="0" y1="40" x2="140" y2="40" stroke="#9ca3af" stroke-width="3"/>
+    <circle cx="60" cy="40" r="22" fill="#fdba74" fill-opacity="0.55"/>
+    <circle cx="60" cy="40" r="30" fill="none" stroke="#7c3aed" stroke-width="1.2" stroke-dasharray="4 3"/>
+    <circle cx="90" cy="40" r="8" fill="#a78bfa" fill-opacity="0.7" stroke="#5b21b6" stroke-width="1"/>
+    <circle cx="60" cy="40" r="5" fill="#f97316" stroke="#9a3412" stroke-width="1.5"/>
+    <text x="160" y="30" font-size="12">A cut-off node: the UGV would have searched 55 m round it (orange). A look by the</text>
+    <text x="160" y="46" font-size="12">near scout (20 m sensor) from 55 + 20 = 75 m away still reaches that strip, so the</text>
+    <text x="160" y="62" font-size="12">scout radius is the two sensor ranges added. It sets the strip's width, not how far it goes.</text>
+  </g>
+
+  <!-- legend -->
+  <g font-size="12">
+    <rect x="648" y="62" width="22" height="14" fill="#8b5cf6" fill-opacity="0.22"/>
+    <text x="680" y="73">search area: within 75 m of the</text>
+    <text x="680" y="88">cut-off nodes, and of F1</text>
+    <circle cx="659" cy="110" r="6" fill="#f97316" stroke="#9a3412" stroke-width="1.5"/>
+    <text x="680" y="107">cut off: within 500 m by road (2 × call_radius_m)</text>
+    <text x="680" y="122">before, ≥ 200 m further now</text>
+    <circle cx="659" cy="144" r="5" fill="#ffffff" stroke="#6b7280" stroke-width="1.5"/>
+    <text x="680" y="141">not cut off (past the reach,</text>
+    <text x="680" y="156">or close by the way round)</text>
+    <path d="M659,170 L667,178 L659,186 L651,178 z" fill="#16a34a" stroke="#14532d" stroke-width="1.2"/>
+    <text x="680" y="175">frontier at the end of a road</text>
+    <text x="680" y="190">found off the map (dashed)</text>
+    <line x1="648" y1="208" x2="670" y2="208" stroke="#7c3aed" stroke-width="2.2"/>
+    <text x="680" y="212">near scout's tour</text>
+    <line x1="648" y1="228" x2="670" y2="228" stroke="#7c3aed" stroke-width="2.2" stroke-dasharray="2 4"/>
+    <text x="680" y="232">frontier tracing in flight</text>
+    <line x1="648" y1="248" x2="670" y2="248" stroke="#2563eb" stroke-width="2" stroke-dasharray="6 4"/>
+    <text x="680" y="252">UGV's way round</text>
+  </g>
+  <g font-size="12" fill="#4b5563">
+    <text x="648" y="282">F1 is within 150 m (trace_frontiers_m)</text>
+    <text x="648" y="297">of a cut-off node, so the call's tour</text>
+    <text x="648" y="312">takes it in. F2 is further: the scout</text>
+    <text x="648" y="327">reaches it only by tracing, once it is</text>
+    <text x="648" y="342">within 150 m of the scout in flight.</text>
+    <text x="648" y="370" font-size="11" fill="#6b7280">Sketch: 1 px is 2.5 m.</text>
+  </g>
+</svg>

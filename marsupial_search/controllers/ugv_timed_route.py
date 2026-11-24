@@ -800,7 +800,8 @@ class TimedRouteUgv(BookingRobot):
                         if at_node and i == self.cur and now >= st["ready"] and st.get("xy") is not None:
                             held = st.setdefault("held", now)
                             if now - held > self.cfg.call_timeout_s and u not in self.bookings:
-                                st["xy"] = st["near"] = None  # never booked: no scouting
+                                st["xy"] = st["near"] = None  # never booked: no scouting, no message
+                                st.pop("deliver", None)  # (a messenger's call merged into a take-off that makes room)
                         if not on or not (makes_room or st.get("xy") is not None):
                             del sts[k]
                             changed = True

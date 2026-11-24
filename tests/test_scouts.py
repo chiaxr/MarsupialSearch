@@ -163,7 +163,7 @@ def test_the_scout_leaves_the_dock_only_when_called(scout_mission):
 
 def test_the_scout_searches_what_the_blockage_cut_off(scout_mission):
     _, sorties = scout_mission
-    radius = NearScoutUav.config_cls().scout_radius_m
+    radius = 55.0 + RANGES["uav0"]  # the UGV's sensor range plus the near scout's
     for near, tour, air in sorties:
         if near is not None and tour:
             d = np.hypot(*(air[list(tour)][:, None] - np.asarray(near)[None]).transpose(2, 0, 1))

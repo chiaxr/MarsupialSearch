@@ -13,8 +13,11 @@ A blockage
     The UGV's route runs into a blocked node that cuts off nearby road nodes with belief left
     round them (``ugv_timed_route``: ``call_radius_m``, ``call_min_belief``).
     It takes off where the UGV is and searches UAV-grid nodes within ``scout_radius_m`` of
-    those road nodes, choosing them by the belief left (so not what any robot has searched:
-    it syncs its belief with the UGV's before planning). It lands as soon as its tour covers
+    those road nodes: the UGV's sensor range plus its own (75 m in the scout configs), so every
+    node whose look overlaps the strip the UGV would have searched along those roads. The cut-off
+    roads set how far past the blockage that reaches; the radius only sets the strip's width. It
+    chooses the nodes by the belief left (so not what any robot has searched: it syncs its belief
+    with the UGV's before planning). It lands as soon as its tour covers
     them (``cover_fraction`` of what the longest tour, ``scout_max_s``, would sweep), after
     ``scout_min_s`` at least. With frontier tracing (``trace_frontiers_m``), its tour may also
     take in the frontiers that close to those road nodes (scored by the frontier reward,
@@ -54,7 +57,6 @@ from .uav_greedy_tour import GreedyTourUav
 
 @dataclass
 class NearScoutUavConfig(BookingUavConfig):
-    scout_radius_m: float = 75.0  # called to a blockage: search UAV-grid nodes this close to the road nodes it cuts off
     scout_min_s: float = 60.0  # called to a blockage: fly at least this long ...
     scout_max_s: float = 600.0  # ... and land by when it has covered the cut-off roads (within this), if the dock allows
     cover_fraction: float = 0.9  # covered: its tour sweeps this share of the belief the longest one would
@@ -73,6 +75,13 @@ class NearScoutUav(GreedyTourUav):
         self.call: Optional[dict] = None
         self.task: Optional[dict] = None  # in the air: the call it answers (a blockage, or a messenger's)
         self.delivered = False  # a messenger: it has heard the UAV it was sent to
+
+    @property
+    def scout_radius_m(self) -> float:
+        """Called to a blockage: it searches UAV-grid nodes this close to the cut-off road nodes, the
+        UGV's sensor range plus its own (a look from there overlaps the strip the UGV would have
+        searched along those roads)."""
+        return self.setup.robots[self.ugv].sensor.range_m + self.spec.sensor.range_m
 
     # ---------------------------------------------------------------- calls
     def _takeoff(self, p: dict) -> Optional[tuple[int, float]]:
@@ -137,7 +146,7 @@ class NearScoutUav(GreedyTourUav):
         ``scout_min_s``) by which its tour covers them, judged against the longest it may fly
         (``scout_max_s``). Its belief scores what has been searched already, by any robot."""
         cfg, arr = self.cfg, np.asarray(self.plan["arrive"], float)
-        claim = self._near(self._scout_points(np.asarray(task["near"], float).reshape(-1, 2)), cfg.scout_radius_m)
+        claim = self._near(self._scout_points(np.asarray(task["near"], float).reshape(-1, 2)), self.scout_radius_m)
         cand = [int(i) for i in idx if reach(i) >= 0 and arr[i] >= t_start + cfg.scout_min_s]
         if not cand:
             return self._sortie(next((int(i) for i in idx if reach(i) >= 0), int(idx[0])), start, t_start, energy,
