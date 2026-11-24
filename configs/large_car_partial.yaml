@@ -1,0 +1,52 @@
+# The large map with towns and vegetation, searching for a car, where most of the road network is on the map:
+# about 70 % of the road nodes are mapped and 30 % are missing from it. Three towns sit on a highway backbone, with
+# rural roads and dead-end tracks off them into the vegetation. The missing stretches are spread over the network
+# (road_unmapped_mode: spread), most often where trees cover the road: with occlusion, a stretch under trees is
+# more likely left off the map, and the trees cover a missing road more (road_canopy_unmapped), so it is also harder
+# to see from the air. 5 % of the missing road nodes are blocked (gates, washouts), some cutting off the rest of a
+# track. The target lies within UGV sensor range of a road the UGV can reach on the true network
+# (target_confirmable_roads: all), so it may be by a missing road, where the prior (built from the map) has little mass.
+# The frontier settings are set here (reward 250 m, UAV tracing 150 m), not left to the defaults.
+# uav0 flies low, at street level (20 m sensor, a front-facing camera: it sees what the UGV
+# sees), and uav1 high (50 m), for every team, as in large_car_mismatch.yaml.
+# python scripts/compare.py     --config configs/large_car_partial.yaml
+# python scripts/run_mission.py --config configs/large_car_partial.yaml   # one mission per team
+teams:
+  - joint_planner
+  - {ugv0: ugv_timed_route, uav0: uav_near_scout, uav1: uav_far_scout}
+out: outputs/large_car_partial
+
+controller_params:
+  joint_planner: {frontier_length_m: 250.0}
+  ugv_timed_route: {frontier_length_m: 250.0, trace_frontiers_m: 0.0}
+  uav_near_scout: {frontier_length_m: 250.0, trace_frontiers_m: 150.0}
+  uav_far_scout: {frontier_length_m: 250.0, trace_frontiers_m: 150.0}
+
+scenario:
+  base: large              # large: 5 km x 5 km, 3 towns | small: 1.5 km x 1.5 km, 1 town
+  target_object: car       # car | building | hiker
+  road_layout: backbone    # a highway backbone laid across the map first, the towns on its hubs
+  track_roads: 40          # dead-end tracks (forking) into the vegetation
+  road_unmapped_fraction: 0.3
+  road_unmapped_mode: spread       # missing stretches spread over the network, the map staying connected
+  road_unmapped_blocked_fraction: 0.05  # gates and washouts on the missing roads ...
+  road_cutoff_fraction: 0.05       # ... cutting off at most this share of the road nodes
+  occlusion: true                  # tree cover hides the target and the roads from the air ...
+  road_canopy_unmapped: 0.9        # ... most of all the missing roads (narrow tracks under trees: why the map lacks them)
+  target_confirmable_roads: all    # the target may be by a missing road
+  fleet:
+    uav_sensor_ranges: {uav0: 20, uav1: 50}  # the UAV grid follows the smaller one (28 m spacing)
+    uav_viewpoints: {uav0: ground}  # uav0 at street level with a front-facing camera: it sees what the UGV sees
+
+sim:
+  radio:
+    range_m: {ugv: 300, uav: 300}
+
+mission:
+  seed: 0
+
+compare:
+  maps: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]
+  targets: 2
+  estimator: cv
+  workers: 10
