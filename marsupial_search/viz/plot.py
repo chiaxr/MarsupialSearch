@@ -247,7 +247,10 @@ def _energy_color(frac: float) -> str:
 
 def animate_result(scenario: Scenario, result: MissionResult, path: str, step_s: Optional[float] = None,
                    fps: int = 10) -> None:
-    """GIF of robot motion over the remaining belief (needs belief snapshots).
+    """Video of robot motion over the remaining belief (needs belief snapshots).
+
+    The format follows ``path``: ``.gif`` writes a GIF (256 colours, legend colours kept exact);
+    anything else (``.mp4``) is encoded by ffmpeg as H.264.
 
     Side panel: robot legend with live energy bars and modes, plus a target/terrain key.
     The colour bar explains the belief heatmap. The target star turns from gold to cyan once a
@@ -426,9 +429,14 @@ def animate_result(scenario: Scenario, result: MissionResult, path: str, step_s:
                   *TERRAIN_COLORS.values(), *(_energy_color(f) for f in (1.0, 0.3, 0.0)),
                   *(_robot_color(rid, spec.robot_type) for rid, spec in robots)]
     n = len(times)
-    palette = _gif_palette([render(k) for k in sorted({0, n // 4, n // 2, 3 * n // 4, n - 1})], key_colors)
-    _save_gif((render(k) for k in range(n)), palette, path, fps)
-    plt.close(fig)
+    try:
+        if path.lower().endswith(".gif"):
+            palette = _gif_palette([render(k) for k in sorted({0, n // 4, n // 2, 3 * n // 4, n - 1})], key_colors)
+            _save_gif((render(k) for k in range(n)), palette, path, fps)
+        else:
+            _save_video((render(k) for k in range(n)), path, fps)
+    finally:
+        plt.close(fig)
 
 
 def _closest_time(result: MissionResult, rid: str, xy, t0: float) -> float:
@@ -487,3 +495,32 @@ def _save_gif(frames, palette, path: str, fps: int) -> None:
     imgs = (to_p(f) for f in frames)
     first = next(imgs)
     first.save(path, save_all=True, append_images=imgs, duration=int(round(1000 / fps)), loop=0)
+
+
+def _save_video(frames, path: str, fps: int) -> None:
+    """Pipe RGB frames to ffmpeg: H.264 in yuv420p (plays in browsers, QuickTime and slides)."""
+    import itertools
+    import shutil
+    import subprocess
+
+    ffmpeg = shutil.which("ffmpeg")
+    if ffmpeg is None:
+        raise RuntimeError("ffmpeg not found on PATH; install it or write a .gif instead")
+    frames = iter(frames)
+    first = next(frames)
+    h, w = first.shape[:2]
+    cmd = [ffmpeg, "-y", "-loglevel", "error", "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", f"{w}x{h}",
+           "-r", str(fps), "-i", "-", "-vf", "pad=ceil(iw/2)*2:ceil(ih/2)*2:color=white",  # yuv420p needs even sizes
+           "-c:v", "libx264", "-pix_fmt", "yuv420p", "-crf", "18", "-movflags", "+faststart", path]
+    proc = subprocess.Popen(cmd, stdin=subprocess.PIPE, stderr=subprocess.PIPE)
+    try:
+        for frame in itertools.chain([first], frames):
+            proc.stdin.write(np.ascontiguousarray(frame, dtype=np.uint8).tobytes())
+    except BrokenPipeError:
+        pass  # ffmpeg failed; its message is reported below
+    finally:
+        proc.stdin.close()
+        err = proc.stderr.read().decode(errors="replace")
+        proc.wait()
+    if proc.returncode:
+        raise RuntimeError(f"ffmpeg failed ({proc.returncode}): {err.strip()}")

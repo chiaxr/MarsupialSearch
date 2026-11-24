@@ -43,7 +43,7 @@ conda env create -f environment.yml   # creates env "marsupial-search" and insta
 conda activate marsupial-search
 pytest
 
-python scripts/run_mission.py --scenario small --teams joint_planner         # one mission: plots + GIF in outputs/
+python scripts/run_mission.py --scenario small --teams joint_planner         # one mission: plots + MP4 in outputs/
 python scripts/compare.py --scenario small --maps 0 1 2 --teams joint_planner \
     ugv0=ugv_timed_route,uav0=uav_greedy_tour,uav1=uav_greedy_tour           # oracle vs the default team
 ```
@@ -56,7 +56,7 @@ marsupial_search/
   controllers/   portable: policies and the oracle (depend only on marsupial_search.core + numpy/scipy)
   sim/           research only: scenario generator, simulator (with what occlusion lets each sensor see, and what a
                  high UAV mistakes for the target), evaluation
-  viz/           research only: matplotlib plots / GIF
+  viz/           research only: matplotlib plots / MP4 (ffmpeg)
 configs/         YAML experiment files (example.yaml documents the format; small_car_mismatch.yaml: a wrong road map;
                  small_car_ctp.yaml: the UGV planning round blockages not yet seen; small_car_cutoff.yaml: blockages
                  that cut off parts of the network; small_car_scout.yaml: a near and a far scout;
@@ -64,7 +64,7 @@ configs/         YAML experiment files (example.yaml documents the format; small
                  small_hiker_occluded.yaml: tree cover and street canyons hiding the target and the roads;
                  small_car_false_alarms.yaml: decoys and clutter a high UAV mistakes for the target)
 scripts/
-  run_mission.py one mission + plots + GIF
+  run_mission.py one mission + plots + MP4
   compare.py     teams x map seeds x target seeds -> CSV + summary + plot
 tests/
 controllers.md   how each controller works, and how to add one
@@ -252,7 +252,7 @@ it. In between, the search gets to it as the belief says. The run summary
 counts `sightings_target`, `sightings_decoy`, `sightings_clutter` (and `false_sightings`, the
 last two; each sighting and its score are in `MissionResult.sightings` and `sighting_scores`), `leads`, `false_leads` (pursued with no target there), `false_lead_s` (for how long) and
 `false_verify_flights`. With `false_alarms: false` (the default), sightings are certain and
-missions are as before. `configs/small_car_false_alarms.yaml` runs it. The GIF draws each false
+missions are as before. `configs/small_car_false_alarms.yaml` runs it. The video draws each false
 sighting (repeats near it are one, `MissionResult.false_spots`) as a yellow diamond once sighted,
 greyed once ruled out: the looks since would have sighted the target near it 4 times in 5 (the
 belief near it down to a fifth).
@@ -531,18 +531,21 @@ one. `python -m marsupial_search.sim.config_io` lists every controller parameter
 ```bash
 python scripts/run_mission.py --scenario small --teams joint_planner --seed 0 --target-seed 7
 python scripts/run_mission.py --teams joint_planner ugv0=ugv_timed_route,uav0=uav_greedy_tour,uav1=uav_greedy_tour
-python scripts/run_mission.py --no-animate      # skip the GIFs (faster)
-python scripts/run_mission.py --gif-speedup 20  # GIF playback: 20 mission seconds per GIF second
+python scripts/run_mission.py --no-animate        # skip the videos (faster)
+python scripts/run_mission.py --video-speedup 20  # playback: 20 mission seconds per video second
+python scripts/run_mission.py --video-format gif  # GIFs instead of MP4s
 python scripts/run_mission.py --no-terminate    # ignore the target; run to full coverage
 ```
 
 It runs each team once on the same map and target, so their plots can be compared side by side.
 Without `--teams` it runs the experiment file's `teams` (default: `joint_planner` and the default
-team). It writes to `outputs/` (`--out`): the map (`<map>_map.png`), a plot and GIF per team
-(`<map>[_t<target seed>]_<team>.png` / `.gif`) and the resolved settings
+team). It writes to `outputs/` (`--out`): the map (`<map>_map.png`), a plot and video per team
+(`<map>[_t<target seed>]_<team>.png` / `.mp4`) and the resolved settings
 (`<map>[_t<target seed>]_config.yaml`). Here `<map>` is the base scenario and map seed, e.g. `small_s0`.
-GIFs play at 10 frames per second. By default each frame covers 1/150 of the mission (10–60 s),
-i.e. 100–600× real time; `mission.gif_speedup` (or `--gif-speedup`) sets the speed instead. A
+Videos are H.264 MP4s encoded by ffmpeg (which must be on `PATH`); `mission.video_format: gif`
+(or `--video-format gif`) writes GIFs instead. They play at 10 frames per second. By default each
+frame covers 1/150 of the mission (10–60 s), i.e. 100–600× real time; `mission.video_speedup` (or
+`--video-speedup`) sets the speed instead. A
 dashed line in a robot's colour joins the UGV to the sighting it pursues, and a UAV flying to
 verify it, until it is closest to it; false sightings are diamonds (§1.3).
 
@@ -578,8 +581,9 @@ sim:                         # any SimConfig field (marsupial_search/sim/simulat
 mission:                     # run_mission.py only
   seed: 0                    # map seed
   target_seed: 7             # resample the hidden target (optional)
-  animate: true              # a GIF per team
-  gif_speedup: 20            # GIF playback: mission seconds per GIF second (optional)
+  animate: true              # a video per team
+  video_format: mp4          # mp4 (needs ffmpeg) | gif
+  video_speedup: 20          # playback: mission seconds per video second (optional)
 compare:                     # compare.py only
   maps: [0, 1, 2]            # map seeds
   targets: 2                 # missions per team and map (default: 2 for cv, 10 for plain)

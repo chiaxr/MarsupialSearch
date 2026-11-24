@@ -16,8 +16,9 @@ its section::
     mission:                      # run_mission.py: each team once, on the same map and target
       seed: 0                     # map seed
       target_seed: 7              # resample the hidden target (optional)
-      animate: true               # write a GIF per team
-      gif_speedup: 20             # mission seconds per second of GIF (default: about 150 frames per mission)
+      animate: true               # write a video per team
+      video_format: mp4           # mp4 (needs ffmpeg) | gif
+      video_speedup: 20           # mission seconds per second of video (default: about 150 frames per mission)
     compare:                      # compare.py: every team on the same maps and targets
       maps: [0, 1, 2]             # map seeds
       targets: 2                  # missions per team and map
@@ -53,9 +54,10 @@ from .simulator import SimConfig
 DEFAULT_BASE = "large"
 DEFAULT_TEAMS = ["joint_planner", DEFAULT_TEAM]
 ESTIMATORS = ("cv", "plain")
+VIDEO_FORMATS = ("mp4", "gif")
 # Defaults of the script sections. compare.targets defaults to 2 for cv and 10 for plain.
 SECTIONS: dict[str, dict[str, Any]] = {
-    "mission": {"seed": 0, "target_seed": None, "animate": True, "gif_speedup": None},
+    "mission": {"seed": 0, "target_seed": None, "animate": True, "video_format": "mp4", "video_speedup": None},
     "compare": {"maps": [0, 1, 2, 3, 4], "targets": None, "estimator": "cv", "workers": 4},
 }
 TOP_LEVEL_KEYS = {"teams", "controller_params", "out", "scenario", "sim", *SECTIONS}
@@ -65,6 +67,9 @@ _MOVED = {
     "team": "replaced by `teams`, a list that both scripts run",
     **{k: f"moved under `{name}:`" for name, keys in SECTIONS.items() for k in keys},
 }
+
+# Section keys that were renamed: {section: {old: new}}.
+_RENAMED = {"mission": {"gif_speedup": "video_speedup"}}
 
 
 class ConfigError(ValueError):
@@ -87,6 +92,8 @@ def load_yaml(path: str | Path) -> dict[str, Any]:
         if not isinstance(sec, dict):
             raise ConfigError(f"{path}: `{name}` must be a mapping")
         for k in set(sec) - set(keys):
+            if k in _RENAMED.get(name, {}):
+                raise ConfigError(f"{path}: `{name}.{k}` is now `{name}.{_RENAMED[name][k]}`")
             other = [o for o, ks in SECTIONS.items() if k in ks]
             where = f"; it belongs under `{other[0]}:`" if other else f"; valid: {sorted(keys)}"
             raise ConfigError(f"{path}: unknown key `{name}.{k}`{where}")
@@ -95,6 +102,9 @@ def load_yaml(path: str | Path) -> dict[str, Any]:
     for key in ("seed", "target_seed"):
         if key in (doc.get("scenario") or {}):
             raise ConfigError(f"{path}: set `{key}` under `mission:`, not under `scenario`")
+    video_format = section(doc, "mission")["video_format"]
+    if video_format not in VIDEO_FORMATS:
+        raise ConfigError(f"{path}: mission.video_format must be one of {VIDEO_FORMATS}, got {video_format!r}")
     estimator = section(doc, "compare")["estimator"]
     if estimator not in ESTIMATORS:
         raise ConfigError(f"{path}: compare.estimator must be one of {ESTIMATORS}, got {estimator!r}")

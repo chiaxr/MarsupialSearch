@@ -296,7 +296,7 @@ sim:
   confirm_test: range      # how a terminate_on robot ends it: range (target in sensor range, any layer) | sighting (it sights it, with its detection probability there)
   energy_noise_std: 0.0    # noise on the energy estimates controllers see, as a fraction of capacity
   log_interval_s: 10.0     # how often the coverage and searched-probability curves are recorded
-  belief_snapshot_interval_s: null   # belief snapshots for the GIF (null: chosen by run_mission.py when animating)
+  belief_snapshot_interval_s: null   # belief snapshots for the video (null: chosen by run_mission.py when animating)
   stop_when_controller_done: true    # end the run when the controllers report nothing left to search
   stop_when_ugv_depleted: true       # end the run when the UGV runs flat
   target: true             # false: a target-free run (used by the cv estimator)
@@ -318,8 +318,9 @@ sim:
 mission:
   seed: 0                  # map seed
   target_seed: 7           # resample the hidden target (null: the map's own target) (default: null)
-  animate: true            # write a GIF per team
-  gif_speedup: null        # GIF playback: mission seconds per second of GIF (null: about 150 frames per mission)
+  animate: true            # write a video per team
+  video_format: mp4        # mp4 (needs ffmpeg) | gif
+  video_speedup: null      # playback: mission seconds per second of video (null: about 150 frames per mission)
 
 # --- compare.py only ----------------------------------------------------------
 compare:

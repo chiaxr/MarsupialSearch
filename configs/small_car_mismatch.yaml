@@ -20,7 +20,7 @@ sim:
 
 mission:
   seed: 0
-  gif_speedup: 30          # small missions last minutes: play the GIF at 30x real time
+  video_speedup: 30        # small missions last minutes: play the video at 30x real time
 
 compare:
   maps: [0, 1, 2, 3, 4]
