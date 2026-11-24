@@ -18,10 +18,7 @@ PathFn = Callable[..., tuple[list[int], float]]
 @dataclass
 class SearchConfig:
     uav_reserve_fraction: float = 0.10  # energy kept in hand on arrival at the rendezvous
-    hover_margin_s: float = 30.0  # extra hover budget at the rendezvous
-    belief_radius_m: float = 1500.0  # candidate search radius for the next node
     belief_distance_offset_m: float = 100.0  # score = belief in footprint / (distance + offset)
-    pursue_sightings: bool = True  # send the UGV to confirm UAV sightings
     # An uncertain sighting (a UAV flying high may sight things that are not the target) is pursued once the
     # target is this likely near it (BeliefMap.p_near) ...
     lead_pursue_p: float = 0.5

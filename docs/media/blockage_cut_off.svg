@@ -7,7 +7,7 @@
   <!-- call radius and call reach -->
   <circle cx="210" cy="210" r="200" fill="none" stroke="#9ca3af" stroke-width="1.5" stroke-dasharray="6 5"/>
   <circle cx="210" cy="210" r="100" fill="#f3f4f6" stroke="#6b7280" stroke-width="1.5" stroke-dasharray="4 3"/>
-  <text x="355" y="60" font-size="12" fill="#4b5563">call_reach_m: 500 m by road</text>
+  <text x="355" y="60" font-size="12" fill="#4b5563">2 × call_radius_m: 500 m by road</text>
   <text x="137" y="128" text-anchor="end" font-size="12" fill="#4b5563">call_radius_m: 250 m</text>
 
   <!-- footprints round the cut-off nodes: the belief summed -->

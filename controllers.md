@@ -112,16 +112,11 @@ next booking must land there. Landings come a slot apart (see
    radio contact, it waits at its landing node (with no radio at all, it tries to land once the
    UGV is due), until it is down to the energy it keeps in reserve (`uav_reserve_fraction`): the
    UGV has not come in the time it could afford, perhaps because a blockage sent it the long way
-   round and the UAV never heard the new plan. With `seek_ugv` it then goes to look for the UGV:
-   back along the UGV's last planned route from its landing node, in steps of half a radio
-   range, then to where it last heard the UGV. Once it hears the UGV again, it flies to its
-   landing, wherever the UGV has it now (or books again if the UGV gave up on it). That is off
-   by default: on `large` with blockages that cut off parts of the network, it did not save UAVs
-   (at its reserve it has about 1 km of flight left, and the UGV was usually 1 to 1.6 km away on
-   its detour), and without it the UAV keeps waiting. Leaving earlier, once past its landing time
-   and slack, was tried too: better on one map, worse on another. After
-   landing, it swaps belief maps with the UGV (`sync`), so the next tour includes what the other
-   UAV reported.
+   round and the UAV never heard the new plan. It keeps waiting there: the UGV meets it within
+   radio range of that point, or sends a standby UAV to bring it the new plan (the messenger,
+   below). Going to look for the UGV was tried and removed ([tried and removed](#tried-and-removed)).
+   After landing, it swaps belief maps with the UGV (`sync`, re-sent every `relay_period_s` until
+   the fused map comes back), so the next tour includes what the other UAV reported.
 
 One sortie of UAV A, with UAV B booking at the same time. Open arrows are the `"status"` each robot
 broadcasts every step (the UGV's carries its `plan`), filled ones are messages to one robot
@@ -160,13 +155,12 @@ sequenceDiagram
 
 With `swap_while_moving: false` the UGV also holds at a landing stop until the swap is done.
 
-**Relaying** (`relay`, on by default). Each robot passes on the other robots' latest `"status"`
+**Relaying** (always on). Each robot passes on the other robots' latest `"status"`
 (`core.Relay`: versioned by when its origin sent it, with a vector clock in every broadcast, so a
 robot sends only what a neighbour lacks by more than `relay_period_s`, 5 s). A UAV out of the
 UGV's range thus hears its plan through the other UAV, at once or when that UAV gets to it, and
 the UGV hears that UAV's status the same way. A relayed status counts like one heard directly:
-a robot is *in touch* if the status it holds was sent within 10 s (`partner_stale_s`,
-`uav_stale_s`). A relayed status leaves out that step's belief updates and road nodes reached
+a robot is *in touch* if the status it holds was sent within `stale_s` (10 s). A relayed status leaves out that step's belief updates and road nodes reached
 (applying a belief update twice would count it twice); bookings and belief syncs are never
 relayed.
 
@@ -174,7 +168,9 @@ relayed.
 a UAV out of the 300 m radio range never heard it: it waited where it had booked and ran flat.
 Relaying is meant to be as simple as possible, as it is not the subject of this project. The
 period exists because the UGV's status changes every step: without it, a robot would forward the
-UGV's whole plan to a neighbour every step. Bookings stay direct because the UGV only accepts one
+UGV's whole plan to a neighbour every step. The same period paces the other re-sends: the UGV
+re-broadcasts an unchanged plan, and a docked UAV re-sends its belief until it is fused, every
+`relay_period_s`. Bookings stay direct because the UGV only accepts one
 planned on its current plan version, which a relayed booking would often have missed. A direct
 status's belief updates are applied even when a newer relayed copy of that robot's state came
 first. With three robots and a 300 m radio, few UAVs are reachable through another, so it saves
@@ -189,7 +185,7 @@ plan (`calls`). The UGV calls it in four cases:
 flowchart LR
     R1["Another UAV is about to land<br/>(the dock takes one UAV)"] --> C1["<b>Make room</b><br/>take-off timed to end<br/>just as it lands"]
     R2["The route runs into a blocked node<br/>within call_radius_m (250 m), cutting off<br/>enough belief; its battery swapped"] --> C2["<b>Scout a blockage</b><br/>search round the<br/>cut-off road nodes"]
-    R3["A UAV out of touch that the UGV can<br/>no longer meet where it waits<br/>(messenger, with relay)"] --> C3["<b>Messenger</b><br/>fly to that UAV and<br/>wait to hear it"]
+    R3["A UAV out of touch that the UGV can<br/>no longer meet where it waits"] --> C3["<b>Messenger</b><br/>fly to that UAV and<br/>wait to hear it"]
     R4["A lead the UGV cannot get within<br/>sensor range of on its roads<br/>(verify, the near scout a confirmer)"] --> C4["<b>Verify a sighting</b><br/>fly to the sighting"]
     C1 --> L1["Leaves either way,<br/>books its landing in the air"]
     C2 --> B{"Landing booked within<br/>call_timeout_s (15 s)?"}
@@ -203,12 +199,12 @@ flowchart LR
   its take-off goes right before that landing, timed to end just as the other UAV lands. It leaves
   whether or not its own landing is booked.
 - *To search what a blockage cuts off.* The UGV's route runs into a blocked node within
-  `call_radius_m` (250 m) of the UGV. With $d_0$ and $d_1$ the distances by road from the UGV's
-  node $g$ on the map before and after the blockage, the road nodes it *cuts off* are those within
-  `call_reach_m` (500 m) before that are now `call_gain_m` (200 m) further away, or out of reach
+  $r$ = `call_radius_m` (250 m) of the UGV. With $d_0$ and $d_1$ the distances by road from the
+  UGV's node $g$ on the map before and after the blockage, the road nodes it *cuts off* are those
+  within $2r$ (500 m) before that are now $0.8r$ (200 m) further away, or out of reach
   (`_cut_off`):
 
-  $$N_{cut} = \lbrace n : d_0(g, n) \le 500, \ d_1(g, n) - d_0(g, n) \ge 200 \rbrace$$
+  $$N_{cut} = \lbrace n : d_0(g, n) \le 2r, \ d_1(g, n) - d_0(g, n) \ge 0.8 r \rbrace$$
 
   Those now out of reach are a *pocket*:
 
@@ -220,9 +216,9 @@ flowchart LR
   $$m(N) = \sum_{c \in \bigcup_{n \in N} F(n)} p_{uav}(c) b(c)$$
 
   The UGV calls it (if its battery is swapped) only if that belief reaches `call_min_belief`
-  (0.005), with belief round the pocket counting $w$ = `pocket_weight` (2) times:
+  (0.005), with belief round the pocket counting twice (the UGV can no longer search it at all):
 
-  $$m(N_{cut}) + (w - 1) m(N_{pocket}) \ge 0.005$$
+  $$m(N_{cut}) + m(N_{pocket}) \ge 0.005$$
 
   ![A blocked node 225 m ahead of the UGV cuts off a road node past it (2 km by the way round) and a dead-end spur (out of reach); their footprints are summed](docs/media/blockage_cut_off.svg)
 
@@ -231,7 +227,7 @@ flowchart LR
   has booked its landing (a call it has not booked within `call_timeout_s`, 15 s, is withdrawn).
   The generated maps keep the roads connected round blocked nodes (unless `road_cutoff_fraction`
   lets blockages cut off part of the network), so there a blockage only makes the way longer.
-- *As a messenger* (`messenger`, with `relay`). The UGV can no longer meet a UAV in time where it
+- *As a messenger.* The UGV can no longer meet a UAV in time where it
   waits, and that UAV is out of radio contact, so it never hears the new plan: typically a blockage
   sent the UGV the long way round. If the standby UAV is on the dock (its battery swapped within a
   minute), the UGV calls it to fly to that point (`deliver`). Its other take-offs go, and the
@@ -279,8 +275,8 @@ subclasses it and implements one method, `plan_sortie`, which picks the landing 
 
 ### `ugv_timed_route`
 
-Plans its road route greedily (chaining the best `belief in footprint / (distance + 100 m)`
-within 1.5 km, else the nearest road node with belief left) and keeps it planned
+Plans its road route greedily (chaining the road node with the best `belief in footprint /
+(distance by road + 100 m)`, among all it can reach) and keeps it planned
 at least one landing slot per UAV, plus one, plus a full UAV flight ahead (`route_horizon_s`,
 when not set):
 
@@ -290,6 +286,16 @@ with $n$ the UAVs that book sorties (not standby, not lost), $s$ the slot spacin
 term a flight on a full battery (see [`uav_greedy_tour`](#uav_greedy_tour)). After the pin, the
 route is re-planned on the current belief every 60 s.
 
+Once every road node it can reach is swept, the UGV moves towards the UAVs' belief instead: to
+the road node, within half the horizon's drive, with the most unclaimed UAV-grid belief within
+$R$ of it, per (distance by road + 100 m). $R$ is the radius of a disc the size of what one
+sortie on a full battery sweeps, its flight above the reserve times its sensor's swath $2r$:
+
+$$R = \sqrt{\frac{2 r v (1 - \rho) E}{\pi (P_{idle} + \epsilon v)}}$$
+
+about 700 m for the default UAV ($E$ = 2000, $\rho$ = 0.1, $P_{idle}$ = 1, $\epsilon$ = 0.04,
+$v$ = 10 m/s, $r$ = 60 m).
+
 - *Sightings:* the UGV pursues its lead (above): a new lead starts the pursuit, its passes and
   its verifying afresh (a call to verify the old one that has not taken off is withdrawn), and a
   dropped one leaves the route to the next re-plan. On the line map with a decoy under a UAV at
@@ -297,7 +303,7 @@ route is re-planned on the current belief every 60 s.
   later, once it has driven within sensor range of it and seen nothing; the UAVs' later sightings
   of it are repeats of a decoy, which raise it too little to take it up again.
   The UGV detours at once, from the node it is at or driving to, if no UAV still
-  to land would wait past its hover slack (60 s). Otherwise it goes straight after the pin, and
+  to land would wait past its hover slack (about 90 s: `rendezvous_slack_s`). Otherwise it goes straight after the pin, and
   checks the detour again at every node it gets to (and once a stop there is done) while a stop
   still comes before the sighting.
 - *Verifying a sighting* (`verify`). With a standby UAV whose sighting ends the mission
@@ -346,7 +352,7 @@ route is re-planned on the current belief every 60 s.
   battery is swapped. A landing moved onto its own take-off's index goes before it: a re-route that
   skips both can put them on one index, and with the take-off first the UGV waited for good for a
   UAV not yet on the dock (on `large` with a mismatch, map 0 timed out with both planners until this
-  was fixed). A UAV out of touch (no status for `uav_stale_s`, 10 s, direct or relayed) is only met
+  was fixed). A UAV out of touch (no status for `stale_s`, 10 s, direct or relayed) is only met
   within radio range of the end of its tour, where it waits, so it hears the UGV arrive; if no
   meeting there is affordable, the UGV may send a standby UAV as a messenger (see standby UAVs
   above), and from when it should get there plans to meet that UAV as if in touch. Two other answers
@@ -408,7 +414,17 @@ recovery) goes on in any state, and the mission ends once the target is within i
 2. **Tour.** A greedy chain to the landing node, arriving no later than the UGV: the next node has
    the best `belief / (distance + 100 m)` among those that still leave range to reach the landing.
    It skips nodes in the other UAV's booked tour, and counts shared belief only where it gets there
-   before the UGV's route.
+   before the UGV's route. Its range is the energy it may spend flying and hovering before the
+   landing: its energy $E_0$ at take-off, less the reserve and the hover it keeps for the landing
+   (the dock itself, and $t_{slack}$ = `rendezvous_slack_s`, 90 s, for a UGV that runs late or
+   diverts):
+
+   $$B = E_0 - \rho E - P_{idle} (t_{dock} + t_{slack})$$
+
+   The tour goes on while a node is in range, so it uses the whole budget. In flight, the UAV
+   drops the rest of its tour (and flies to its landing) once flying it, waiting for the UGV and
+   landing would leave it less than half its reserve, $\rho E / 2$: that half covers flying more
+   or waiting longer than planned.
 3. **Out of touch:** it flies to where it last heard the UGV and books again.
 
 It assumes both UAVs have its speed and battery (`slot_spacing`); their sensors may differ.
@@ -419,7 +435,6 @@ stateDiagram-v2
     state "Airborne, no landing" as Airborne
     state "Sortie" as Sortie
     state "Landing" as Landing
-    state "Seeking the UGV" as Seeking
 
     [*] --> Docked : uav0
     [*] --> Airborne : uav1
@@ -430,18 +445,12 @@ stateDiagram-v2
     Landing --> Docked : docked
     Landing --> Sortie : rejected, retries
     Sortie --> Airborne : landing dropped
-    Sortie --> Seeking : out of touch, at its reserve
-    Seeking --> Sortie : hears the UGV
-    Seeking --> Airborne : hears the UGV, landing dropped
-
-    classDef optional stroke-dasharray: 5 5
-    class Seeking optional
 ```
 
 Both UAVs of the default team run it: `uav0` starts docked, `uav1` hovering over the UGV. The
-transitions are the steps of [dock booking](#dock-booking-dock_bookingpy-how-the-uavs-share-the-dock);
-the dashed state is off by default (`seek_ugv`). A UAV whose battery runs out is lost, whatever
-its state.
+transitions are the steps of [dock booking](#dock-booking-dock_bookingpy-how-the-uavs-share-the-dock).
+Out of touch at its landing, it stays in *Sortie*, waiting there. A UAV whose battery runs out is
+lost, whatever its state.
 
 ### `uav_near_scout` and `uav_far_scout`
 
@@ -456,14 +465,11 @@ during one full sortie.
 
 | option | what it does | default | effect (near + far scout team, `cv`, paired by map) |
 |---|---|---|---|
-| `near_route_m`, `near_route_weight` | belief near the UGV's route counts less: 0.25 on it, rising to full at 300 m (the UGV sweeps it, and the near scout searches there while the far scout is on the dock) | on, 300 m | −13.5 ± 8.0 min on 30 large maps with road mismatches (faster on 19); −1.5 ± 1.4 min on 10 small ones |
-| `recon_weight`, `recon_from_s`, `recon_to_s` | once a blocked node is known, each road node on the UGV's route 2–30 min ahead that no robot has looked at is worth that many average footprints of belief | off | +0.7 ± 9.0 min (10 large maps), none on small. Weight 2, 20 large maps (300 m radio): −2.1 ± 2.8 min with cut-offs, +0.3 ± 2.6 without |
-| `recon_window: landing`, `recon_react_s`, `recon_horizon_s` | the window set by when the UGV hears of a find instead of from take-off: out of radio range, the far scout reports what it finds when it lands, so a road node counts only if the UGV reaches the last junction before it on its route (where it can still turn off) 60 s to one full sortie after the landing | take-off | weight 2, 20 large maps (300 m radio): −1.0 ± 2.5 min with cut-offs, +1.2 ± 2.3 without; against the take-off window +1.1 ± 3.2 and +0.9 ± 2.5. UAVs lost 8, 6 and 5 (landing, take-off window, recon off) with cut-offs; 6, 7 and 8 without. Its premise holds but does not matter: in target-free runs on 10 of those maps with cut-offs, a blockage the far scout finds reaches the UGV a median 8 min later (only 6 % within 30 s), yet the UGV ran into one found but not yet heard of only 1–2 times in 60 h. It ran into blockages 23 times in all against 33 with recon off and 28 with the take-off window |
-| `recon_mode: gated`, `recon_floor`, `recon_belief_s`, `block_prior`, `block_prior_weight`, `max_cutoff_fraction` | from the start, each road node in the window is worth `recon_weight · H · V · G` footprints: `H` the chance it is blocked over `block_prior` (its own blockage model, as `ugv_ctp_route`'s), `V` the chance its pass makes the node out (`MissionSetup.road_detection`), `G = recon_floor + (1 − recon_floor) · max(L, B)`, `L` 1 if its blockage would send the UGV further round than the UAVs can wait or cut it off (as `clear`), `B` the belief the UGV's route sweeps in the 10 min after it, over the window's 90th percentile (after the gated rewards of [Oerlemans, Shi and Popović](https://arxiv.org/abs/2606.12306), which beat additive ones). In both modes the tour counts this apart from the target's belief (`chain_tour`'s `extra`): by `V`, not also by the chance of seeing a target there, and a pass leaves `1 − V` of it | flat | weight 2, `max_cutoff_fraction` 0.1, 300 m radio. 60 large maps with cut-offs: −3.5 ± 2.6 min with the landing window (faster on 36), +3.3 ± 2.9 with the take-off window; UAVs lost 16, 23 and 23 (landing, take-off, recon off; −0.12 ± 0.13 per map), and the UGV runs into a blockage about 20 % less often per hour with either. With occlusion as well, 20 maps gave −10.1 ± 4.0 min with the landing window, but 60 fresh ones did not repeat it: +1.9 ± 3.9 (take-off window +1.8 ± 2.3; UAVs lost 13, 11 and 13), −1.1 ± 3.1 over all 80. No gain shown, in time or in UAVs lost. The occlusion runs predate counting recon apart from the target's belief (it was also weighed by the air's chance of seeing a car there); without occlusion that change leaves runs identical (20 checked, flat and gated) |
-| `confirm_scale_s` | belief counts τ / (τ + d), d the UGV's drive from its route to confirm a sighting there | off | +1.2 ± 12.1 min (10 large maps), none on small |
+| `near_ugv_route_m`, `near_ugv_route_weight` | belief near the UGV's route counts less: 0.25 on it, rising to full at 300 m (the UGV sweeps it, and the near scout searches there while the far scout is on the dock) | on, 300 m | −13.5 ± 8.0 min on 30 large maps with road mismatches (faster on 19); −1.5 ± 1.4 min on 10 small ones |
 
-With all three on, the gain drops to −6.1 ± 8.0 min (30 large maps). New scores for picking the
-next tour node go in `uav_far_scout.py` (`_tour_mass`).
+Road reconnaissance and a confirmation-delay weight were tried too, and removed: see
+[tried and removed](#tried-and-removed). New scores for picking the next tour node go in
+`uav_far_scout.py` (`_tour_mass`).
 
 **`uav_near_scout`** is a standby UAV (see dock booking above) that flies low, next to the UGV. In
 the scout configs it flies at street level with a front-facing camera (`fleet.uav_viewpoints:
@@ -681,7 +687,7 @@ current map, never on the true one. `common.bypass` takes a route round blocked 
     search stops at 3 times the shortest distance plus 500 m (a rollout that strays further counts
     as cut off).
   - *Landing risk.* Its plan carries `clear`: per route index, the chance it gets there with no
-    detour longer than the hover slack a UAV keeps (`rendezvous_slack_s` + `hover_margin_s`), from
+    detour longer than the hover slack a UAV keeps (`rendezvous_slack_s`), from
     the blockage model and a capped search round each node that may be blocked
     (`ctp.clear_probabilities`). A UAV with `max_landing_risk` below 1 books only where `clear`
     is at least 1 − that (or the safest index). Off by default: it halves the UAVs lost on maps
@@ -749,6 +755,96 @@ current map, never on the true one. `common.bypass` takes a route round blocked 
   the UAVs reach a found road first, and the UGV's detours delay their landings. Using the whole
   slack did better on its own (−45 ± 18 and −48 ± 12), but for the flat UAV. Tracing costs the
   controllers more time per step (about 2 ms against 1.4).
+
+## Tried and removed
+
+Options that were tried and taken out, so that each robot has fewer settings. At the remaining
+defaults, missions are unchanged by the removal: 52 small-map missions over seven configs (the
+scout, greedy, CTP, cut-off, verifier, false-alarm and occluded teams, and the scouts with
+tracing on) give the same trajectories before and after. The one exception is
+`belief_radius_m`, which changes routes (below) for no measurable difference in time.
+
+**Removed: no gain shown.**
+
+- *Seeking the UGV* (`seek_ugv`, `dock_booking.py`). A UAV out of touch at its landing, down to
+  its reserve, flew back along the UGV's last planned route from its landing node, in steps of
+  half a radio range, then to where it last heard the UGV, until it heard the UGV again. On
+  `large` with blockages that cut off parts of the network (maps 0–19, no relaying), 6 UAVs were
+  lost against 4 without it with `ugv_timed_route`, and 9 against 8 with `ugv_ctp_route`
+  (+0.3 ± 0.6 and +0.2 ± 0.6 min): it starts too late. At its reserve a UAV has about 1 km of
+  flight left, and the UGV was usually 1 to 1.6 km away on its detour. Leaving earlier, once past
+  its landing time and slack, was tried too: better on one map, worse on another. The messenger
+  (a standby UAV sent with the new plan) does the job instead.
+- *Road reconnaissance by the far scout* (`recon_weight`, `recon_from_s`, `recon_to_s`,
+  `recon_window`, `recon_react_s`, `recon_horizon_s`, `recon_mode`, `recon_floor`,
+  `recon_belief_s`, and its own `block_prior`, `block_prior_weight` and `max_cutoff_fraction`).
+  The idea: the far scout looks at the road ahead of the UGV first, so the team finds blockages
+  and missing roads before the UGV drives into them. With it went what only it used: the far
+  scout's own blockage model (it tracked every robot's looks), `MissionSetup.road_detection` (per
+  robot and cell, the chance a look makes out a road node) and `chain_tour`'s `extra` row (value a
+  UAV collects with its own chance of seeing it). In four rounds of tests it never showed a gain,
+  in time or in UAVs lost:
+
+  | option | what it did | effect (near + far scout team, `cv`, paired by map) |
+  |---|---|---|
+  | `recon_weight`, `recon_from_s`, `recon_to_s` | once a blocked node is known, each road node on the UGV's route 2–30 min ahead that no robot has looked at is worth that many average footprints of belief | +0.7 ± 9.0 min (10 large maps), none on small. Weight 2, 20 large maps (300 m radio): −2.1 ± 2.8 min with cut-offs, +0.3 ± 2.6 without |
+  | `recon_window: landing`, `recon_react_s`, `recon_horizon_s` | the window set by when the UGV hears of a find instead of from take-off: out of radio range, the far scout reports what it finds when it lands, so a road node counts only if the UGV reaches the last junction before it on its route (where it can still turn off) 60 s to one full sortie after the landing | weight 2, 20 large maps (300 m radio): −1.0 ± 2.5 min with cut-offs, +1.2 ± 2.3 without; against the take-off window +1.1 ± 3.2 and +0.9 ± 2.5. UAVs lost 8, 6 and 5 (landing, take-off window, recon off) with cut-offs; 6, 7 and 8 without. Its premise holds but does not matter: in target-free runs on 10 of those maps with cut-offs, a blockage the far scout finds reaches the UGV a median 8 min later (only 6 % within 30 s), yet the UGV ran into one found but not yet heard of only 1–2 times in 60 h. It ran into blockages 23 times in all against 33 with recon off and 28 with the take-off window |
+  | `recon_mode: gated`, `recon_floor`, `recon_belief_s`, `block_prior`, `block_prior_weight`, `max_cutoff_fraction` | from the start, each road node in the window is worth `recon_weight · H · V · G` footprints: `H` the chance it is blocked over `block_prior` (its own blockage model, as `ugv_ctp_route`'s), `V` the chance its pass makes the node out (`MissionSetup.road_detection`), `G = recon_floor + (1 − recon_floor) · max(L, B)`, `L` 1 if its blockage would send the UGV further round than the UAVs can wait or cut it off (as `clear`), `B` the belief the UGV's route sweeps in the 10 min after it, over the window's 90th percentile (after the gated rewards of [Oerlemans, Shi and Popović](https://arxiv.org/abs/2606.12306), which beat additive ones). In both modes the tour counts this apart from the target's belief (`chain_tour`'s `extra`): by `V`, not also by the chance of seeing a target there, and a pass leaves `1 − V` of it | weight 2, `max_cutoff_fraction` 0.1, 300 m radio. 60 large maps with cut-offs: −3.5 ± 2.6 min with the landing window (faster on 36), +3.3 ± 2.9 with the take-off window; UAVs lost 16, 23 and 23 (landing, take-off, recon off; −0.12 ± 0.13 per map), and the UGV runs into a blockage about 20 % less often per hour with either. With occlusion as well, 20 maps gave −10.1 ± 4.0 min with the landing window, but 60 fresh ones did not repeat it: +1.9 ± 3.9 (take-off window +1.8 ± 2.3; UAVs lost 13, 11 and 13), −1.1 ± 3.1 over all 80. No gain shown, in time or in UAVs lost. The occlusion runs predate counting recon apart from the target's belief (it was also weighed by the air's chance of seeing a car there); without occlusion that change leaves runs identical (20 checked, flat and gated) |
+
+- *A confirmation-delay weight* (`confirm_scale_s`, far scout). Only the UGV could end the
+  mission, so belief counted $\tau / (\tau + d)$, $d$ the UGV's drive from its route to within
+  sensor range of the cell (to confirm a sighting there), $\tau$ = `confirm_scale_s`: +1.2 ± 12.1
+  min on 10 large maps, none on small. With it, reconnaissance and the near-route weight all on,
+  the near-route weight's gain dropped from −13.5 ± 8.0 to −6.1 ± 8.0 min (30 large maps).
+
+- *A search radius for the UGV's next road node* (`belief_radius_m`, 1500 m by road). The UGV
+  now picks its next road node among all it can reach: the score's distance term (belief /
+  (distance + 100 m)) already favours near nodes. With it went the fallback to the nearest road
+  node with belief left, for when none was within the radius. It changes routes later in a
+  mission (21 of the 52 missions above), but not the time to find: on 20 small maps, −0.10 ± 0.09
+  min for the scout team, −0.00 ± 0.01 for the greedy team, +0.03 ± 0.11 for `joint_planner`
+  (its greedy starts use the same route); on 10 large maps with road mismatches, −2.3 ± 3.4 min
+  for the scout team (faster on 5). Searching the whole road graph costs no measurable control
+  time (1.54 against 1.52 ms per step on `large`).
+
+**Always on: the switch is gone.**
+
+- *Relaying* (`relay`). On 40 large maps with cut-offs it cut the UAVs lost from 27 to 24 with
+  `ugv_timed_route` (−2.0 ± 1.0 min) and from 28 to 22 with `ugv_ctp_route` (−0.7 ± 1.9 min), and
+  the messenger needs it. Its cost is a few dozen relayed records per mission.
+- *The messenger* (`messenger`). It cut the scout team's UAVs lost from 18 to 6 on the same maps
+  (−2.3 ± 2.2 min); on 21 of the 40 it was never called, so it changed nothing there.
+- *Pursuing sightings* (`pursue_sightings`). Off, the UGV never drove to confirm a UAV's
+  sighting, and only it can end the mission (bar a confirmer): there is no team without it.
+- *Whole-budget tours* (`fill_tours`). Off, a UAV kept only the start of its chain tour with the
+  best rate, the belief it sweeps over $t_{undock} + t_{dock} + \max(\tau, L / v)$ for a tour of
+  length $L$ landing $\tau$ after take-off. But the UGV sets the landing time: a tour is never
+  longer than $v \tau$, so the denominator is the same for every start of the tour, and the belief
+  swept only grows with each node. The best-rate start is the whole tour, bar nodes that add
+  nothing.
+
+**Merged, tied or derived: the same behaviour at the defaults.**
+
+- `hover_margin_s` (30 s) into `rendezvous_slack_s` (60 s, now 90 s). Every policy only ever used
+  their sum: the hover a UAV budgets at its landing (its energy budget, the UAVs' slack in
+  `ugv_ctp_route`'s `clear`). `joint_planner` also padded an open sortie's landing by
+  `hover_margin_s` alone; that is now its constant `OPEN_LANDING_MARGIN_S` (30 s).
+- `sync_resend_s` and `route_resend_s` into `relay_period_s` (5 s each): how often a docked UAV
+  re-sends its belief until it is fused, and how often the UGV re-sends an unchanged plan.
+- `partner_stale_s` (the UAVs') and `uav_stale_s` (the UGV's) into `stale_s` (10 s each): when a
+  robot is out of touch, seen from either side.
+- `abort_reserve_fraction` (0.05) is now half of `uav_reserve_fraction` (0.10): in flight, a UAV
+  drops the rest of its tour below half the reserve its tour was planned to keep.
+- `call_reach_m` (500 m) and `call_gain_m` (200 m) are now $2r$ and $0.8r$, $r$ = `call_radius_m`
+  (250 m), and `pocket_weight` (2) is folded in: belief round road nodes out of reach counts
+  twice. They were set by hand with the near scout and never tuned; the three distances scale
+  together with how near a blockage must be to call it.
+- `relocation_radius_m` (800 m) is now derived: the radius of a disc the size of what one sortie
+  sweeps (about 700 m; see [`ugv_timed_route`](#ugv_timed_route)). Relocation itself stays: it
+  fires in long missions once the roads the UGV can reach are swept (16 times in a 271 min
+  mission on `large_car_unmapped` map 0, twice on `small_car_verify` map 1), on none of the
+  other maps checked (maps 0–3 of six other configs). In the 52 missions above, 700 m and 800 m
+  give the same trajectories.
 
 ## Adding an algorithm
 

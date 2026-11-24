@@ -98,7 +98,7 @@ def test_the_standby_uav_is_called_to_search_what_a_blockage_cuts_off(case):
         assert not sts
         return
     assert [(st["kind"], st["uav"], st["call"]) for st in sts] == [(TAKEOFF, "uav0", None)]  # where the UGV is
-    near = ugv.road.positions[4:11]  # within call_reach_m = 500 m of node 0 by road
+    near = ugv.road.positions[4:11]  # within 2 call_radius_m = 500 m of node 0 by road
     assert sts[0]["xy"] == tuple(ugv.road.positions[3]) and np.allclose(sts[0]["near"], near)
     assert np.allclose(ugv._plan_payload(s, 1.0)["calls"]["uav0"]["near"], near)
 
@@ -188,166 +188,16 @@ def _cell(uav, x, y):
 
 
 def test_the_far_scout_weighs_nothing_with_every_option_off():
-    uav, m = _far(near_route_m=0.0)
+    uav, m = _far(near_ugv_route_m=0.0)
     assert uav._tour_mass(m, 0.0) is m
 
 
 def test_the_far_scout_leaves_belief_near_the_ugvs_route_to_the_others():
-    uav, m = _far(near_route_m=300.0, near_route_weight=0.25)
+    uav, m = _far(near_ugv_route_m=300.0, near_ugv_route_weight=0.25)
     w = uav._tour_mass(m, 0.0).sum(0) / m.sum(0)
     assert w[_cell(uav, 500, 500)] == pytest.approx(0.25, abs=0.06)  # on the road (the cell centre is 18 m from a node)
     assert w[_cell(uav, 500, 650)] == pytest.approx(0.25 + 0.75 * 0.5, abs=0.06)  # 150 m off it
     assert w[_cell(uav, 500, 900)] == pytest.approx(1.0)  # 400 m off it
-
-
-def test_the_far_scout_prefers_belief_the_ugv_can_confirm_soon():
-    uav, m = _far(near_route_m=0.0, confirm_scale_s=600.0)
-    w = uav._tour_mass(m, 0.0).sum(0) / m.sum(0)
-    assert w[_cell(uav, 500, 525)] == pytest.approx(1.0)  # within the UGV's sensor range of its route
-    far = w[_cell(uav, 500, 975)]  # 475 m off the road: 420 m beyond sensor range, 84 s at 5 m/s
-    assert far == pytest.approx(600.0 / (600.0 + 420.0 / 5.0), abs=0.02)
-
-
-def _recon_value(uav, m, *t):
-    """Per cell: what the reconnaissance is worth to a tour (``chain_tour``'s ``extra``: mass ·
-    chance of seeing it)."""
-    extra = uav._tour_extra(m, *t)
-    return np.zeros(m.shape[1]) if extra is None else extra[0] * extra[1]
-
-
-def test_the_far_scout_checks_the_road_ahead_once_blockages_are_known():
-    uav, m = _far(near_route_m=0.0, recon_weight=2.0, recon_from_s=50.0, recon_to_s=100.0)  # nodes 5-10
-    assert uav._tour_extra(m, 0.0) is None  # no blocked node found yet: nothing to check
-    uav.roads.add(blocked=[15])
-    assert np.array_equal(uav._tour_mass(m, 0.0), m)  # it leaves the target's belief alone
-    extra = _recon_value(uav, m, 0.0)
-    bumped = {int(np.argmin(np.hypot(*(uav.road.positions[:20] - uav.cells[c]).T))) for c in np.flatnonzero(extra)}
-    assert bumped == set(range(5, 11))
-    uav.belief.mass[:, :, :8] *= 0.0  # someone looked at x < 200 m (nodes 0-3) ...
-    uav.belief.mass[:, 20, [11, 13]] *= 0.0  # ... and at nodes 5 and 6 (x = 275, 325)
-    extra = _recon_value(uav, m, 0.0)
-    bumped = {int(np.argmin(np.hypot(*(uav.road.positions[:20] - uav.cells[c]).T))) for c in np.flatnonzero(extra)}
-    assert bumped == set(range(7, 11))
-
-
-def test_the_far_scout_checks_the_road_the_ugv_reaches_after_it_lands():
-    # landing at 50 s: a find reaches the UGV then, so a node counts if the UGV gets to the node
-    # before it (no junction on the line) 60-110 s after: nodes 12-17 (node i-1 reached at 10(i-1) s)
-    uav, m = _far(near_route_m=0.0, recon_weight=2.0, recon_window="landing", recon_react_s=60.0,
-                  recon_horizon_s=110.0)
-    uav.roads.add(blocked=[19])
-    extra = _recon_value(uav, m, 0.0, 50.0)
-    bumped = {int(np.argmin(np.hypot(*(uav.road.positions[:20] - uav.cells[c]).T))) for c in np.flatnonzero(extra)}
-    assert bumped == set(range(12, 18))
-    extra = _recon_value(uav, m, 0.0)  # no landing time: the take-off window, 120-1800 s
-    bumped = {int(np.argmin(np.hypot(*(uav.road.positions[:20] - uav.cells[c]).T))) for c in np.flatnonzero(extra)}
-    assert bumped == set(range(12, 20))
-
-
-def _far_loop(**cfg):
-    """``_far`` on the line map with a loop: a road from node 7 (x = 375) up to y = 600, along it
-    and back down to node 12 (x = 625), so a blockage at nodes 8-11 costs a 500 m detour; any
-    other node cuts the road. The UGV's plan is the line, node i at 10 i s."""
-    from marsupial_search.controllers.uav_far_scout import FarScoutUav, FarScoutUavConfig
-    sc = make_line_scenario(n_uav=2)
-    line = sc.graphs[RobotType.UGV]
-    up = np.stack([np.arange(375.0, 626.0, 50.0), np.full(6, 600.0)], 1)  # nodes 20-25
-    edges = np.concatenate([line.edges, [[7, 20]], np.stack([np.arange(20, 25), np.arange(21, 26)], 1), [[25, 12]]])
-    road = TraversabilityGraph(np.concatenate([line.positions, up]), edges, "road")
-    sim = Simulator(dataclasses.replace(sc, graphs={**sc.graphs, RobotType.UGV: road}), SimConfig())
-    uav = FarScoutUav(FarScoutUavConfig(near_route_m=0.0, recon_weight=2.0, recon_mode="gated",
-                                        max_cutoff_fraction=1.0, **cfg))
-    uav.reset("uav1", sim.setup)
-    uav.plan = {"nodes": list(range(20)), "arrive": [10.0 * i for i in range(20)], "cur": 0}
-    return uav, uav.planner.searchable_mass(uav.belief)
-
-
-def _bonus(uav, extra):
-    """Per line node: the reconnaissance value in its cell."""
-    return {int(np.argmin(np.hypot(*(uav.road.positions[:20] - uav.cells[c]).T))): float(extra[c])
-            for c in np.flatnonzero(extra)}
-
-
-def test_the_gated_far_scout_weighs_road_nodes_from_the_start_by_their_chance_of_being_blocked():
-    uav, m = _far_loop(recon_from_s=50.0, recon_to_s=150.0, recon_belief_s=0.0)  # nodes 5-15
-    b = _bonus(uav, _recon_value(uav, m, 0.0))  # no blocked node found yet: it counts already
-    assert set(b) == set(range(5, 16))
-    uav._look(uav.road.positions[13], 30.0)  # a robot saw node 13 open
-    b2 = _bonus(uav, _recon_value(uav, m, 0.0))
-    assert 13 not in b2 and b2[5] < b[5]  # seen: nothing; and one more node seen open lowers the blocked rate
-
-
-def test_the_gated_far_scout_weighs_less_a_blockage_the_ugv_can_drive_round_in_time():
-    # slack (60 + 30) s at 5 m/s = 450 m < the 500 m detour round nodes 8-11: every node breaks a landing
-    uav, m = _far_loop(recon_from_s=50.0, recon_to_s=150.0, recon_belief_s=0.0, recon_floor=0.1)
-    b = _bonus(uav, _recon_value(uav, m, 0.0))
-    assert all(b[i] == pytest.approx(b[5]) for i in range(5, 16))
-    # (200 + 30) s = 1150 m: the loop is a short enough way round, so nodes 8-11 get the floor
-    uav, m = _far_loop(recon_from_s=50.0, recon_to_s=150.0, recon_belief_s=0.0, recon_floor=0.1,
-                       rendezvous_slack_s=200.0)
-    b = _bonus(uav, _recon_value(uav, m, 0.0))
-    assert all(b[i] == pytest.approx(0.1 * b[5]) for i in range(8, 12))
-    assert all(b[i] == pytest.approx(b[5]) for i in (5, 6, 7, 12, 13, 14, 15))
-
-
-def test_the_gated_far_scout_weighs_a_blockage_by_the_belief_the_ugv_sweeps_after_it():
-    uav, m = _far_loop(recon_from_s=50.0, recon_to_s=150.0, recon_belief_s=30.0, recon_floor=0.0,
-                       rendezvous_slack_s=200.0)
-    uav.belief.mass[:, :, 22:] = 0.0  # nothing left at x > 550: what node 11 (x = 575) holds up is empty
-    m = uav.planner.searchable_mass(uav.belief)
-    b = _bonus(uav, _recon_value(uav, m, 0.0))
-    assert 11 not in b and b[10] > 0  # node 10's next three nodes see into x < 550; node 11's see nothing
-
-
-def test_the_gated_far_scout_weighs_a_road_node_by_the_chance_its_pass_makes_it_out():
-    uav, m = _far_loop(recon_from_s=50.0, recon_to_s=150.0, recon_belief_s=0.0)
-    see = np.ones(uav.setup.grid.shape)
-    see[:, :12] = 0.5  # trees over x < 300: nodes 5 (x = 275)
-    uav.setup.road_detection[uav.rid] = see
-    b = _bonus(uav, _recon_value(uav, m, 0.0))
-    assert b[5] == pytest.approx(0.5 * b[6])
-
-
-def test_the_far_scouts_road_check_does_not_count_by_its_chance_of_seeing_a_target():
-    uav, m = _far_loop(recon_from_s=50.0, recon_to_s=150.0, recon_belief_s=0.0)
-    b = _bonus(uav, _recon_value(uav, m, 0.0))
-    P = uav.planner
-    P.p_air = P.p_air * 0.5  # a target is half as easy to see from the air: the road is not
-    b2 = _bonus(uav, _recon_value(uav, m * 2.0, 0.0))  # (the same average footprint: unit unchanged)
-    assert b2 == pytest.approx(b)
-
-
-def test_chain_tour_scores_extra_value_by_its_own_chance_of_seeing_it():
-    uav, m = _far()
-    P = uav.planner
-    start = end = tuple(uav.road.positions[10])
-    no_ugv, free = np.full(P.F_road.shape[1], np.inf), np.full(P.air.n_nodes, np.inf)
-    zero = np.zeros_like(m)
-    mass = np.zeros(m.shape[1])
-    c = _cell(uav, 500, 700)
-    mass[c] = 1.0
-    run = lambda see: P.chain_tour(zero, no_ugv, start, end, 2000.0, 0.0, 0.0, free, 0.0,
-                                   (mass, np.full(m.shape[1], see)))
-    _, tour, _, value = run(0.5)
-    looks = int(sum(P.F_air[n, c] > 0 for n in tour))  # tour nodes whose footprint holds the cell
-    assert looks >= 1 and value == pytest.approx(1.0 - 0.5 ** looks)  # each look sees half of what is left
-    P.p_air = P.p_air * 0.0  # the target's detection chance does not enter
-    assert run(0.5)[3] == pytest.approx(value)
-    assert run(1.0)[3] == pytest.approx(1.0)
-
-
-def test_the_far_scout_times_a_find_by_the_junction_before_the_node():
-    import types
-    from scipy.sparse import csr_matrix
-    uav, _ = _far(recon_window="landing")
-    # a road 0-1-2-3-4 with a spur off 2 (node 5) and one off 3 (node 6), blocked
-    e = np.array([[0, 1], [1, 2], [2, 3], [3, 4], [2, 5], [3, 6]])
-    a = csr_matrix((np.ones(12), (np.r_[e[:, 0], e[:, 1]], np.r_[e[:, 1], e[:, 0]])), shape=(7, 7))
-    uav.road = types.SimpleNamespace(csr=a, blocked=np.array([False] * 6 + [True]))
-    d = uav._decide_times(np.arange(5), 10.0 * np.arange(5))
-    # 2 is a junction (1, 3, 5); 3 is not (6 is blocked): nodes 3 and 4 are decided at 2 (20 s);
-    # nodes 0-2 have no junction before them on the route: the node before
-    assert d.tolist() == [0.0, 0.0, 10.0, 20.0, 20.0]
 
 
 # ----------------------------------------------------------------- the messenger
@@ -375,11 +225,7 @@ def test_the_ugv_sends_its_standby_uav_to_a_uav_it_can_no_longer_meet_in_time():
     assert not ugv._send_messenger(s, 2.0, "uav1", ugv.road.positions[10], 0, ugv._times(s, 2.0))
 
 
-def test_no_messenger_without_a_standby_uav_on_the_dock_or_without_relaying():
-    ugv, s = _stranded()
-    ugv.cfg.relay = False
-    ugv._check_landings(s, 1.0)
-    assert not ugv.messengers
+def test_no_messenger_without_a_standby_uav_on_the_dock():
     ugv, s = _stranded()
     s = dataclasses.replace(s, docked_uav=None)
     ugv._check_landings(s, 1.0)

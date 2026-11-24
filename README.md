@@ -174,10 +174,6 @@ The robots get what this means for their sensors, not the occlusion itself:
 * `MissionSetup.detection`: per robot, layer and cell, the chance a look by its sensor detects
   the target, which the planners weigh belief by (the belief updates after a look already carry
   the simulator's probabilities);
-* `MissionSetup.road_detection`: per robot and cell, the chance a look by its sensor makes out a
-  road node there (`1 − canopy`, times the street term in town, from the air; 1 from the ground).
-  Not the target class's: a road is no harder to see for the target being a person
-  (`uav_far_scout`'s gated road reconnaissance weighs each node by it);
 * `TraversabilityUpdate.hidden`: the prior-map road nodes in a robot's range now that its look
   cannot make out. A robot passes them on in its `"status"`, and the UGV, which counts the road
   nodes in a robot's range as seen open unless it reports a blockage, leaves those out: they
@@ -291,7 +287,7 @@ Depleted robots can't send or receive, even on an ideal channel. Docked UAVs can
 and no multi-hop routing: algorithms that need reliability or relaying re-send messages
 themselves. `marsupial_search/core/relay.py` is a simple store-and-forward relay (each robot's
 latest state, versioned by its send time, with a vector clock in every broadcast so a robot only
-passes on what a neighbour lacks); the dock-booking policies use it (`relay`, on by default). Per-robot counters (`radio_sent`, `radio_received`, `radio_dropped_range`, `radio_dropped_offline`, …)
+passes on what a neighbour lacks); the dock-booking policies always use it. Per-robot counters (`radio_sent`, `radio_received`, `radio_dropped_range`, `radio_dropped_offline`, …)
 appear in `robot_stats` and in the run summary. Centralised controllers ignore the radio.
 
 ### 1.5 Environments
@@ -671,7 +667,7 @@ UGV re-checked its detour to a sighting at every node (it used to check only onc
 of the sighting, and otherwise went there after its last promised stop), the default team took
 78.2 ± 6.8 min on `large` and 9.9 ± 1.8 on `small` (−5.8 ± 2.8 and −2.0 ± 1.3 min since, paired
 by map; −3.9 ± 1.0 min on 20 `small` maps); the results after this table predate that change.
-The default team relays the robots' status (`relay`, on by default); before it did, it took
+The default team relays the robots' status (always, since); before it did, it took
 75.6 ± 5.9 min on `large` (relaying: +2.6 ± 2.6 min paired by map, within noise) and the same on
 `small`.
 
@@ -741,19 +737,19 @@ would send the optimistic planner a long way round, and otherwise makes little d
 Most UAVs are lost the same way, with either planner: a blockage puts the UGV's route the long
 way round, delaying the landings ahead by 10 to 20 min, while the UAVs are out of radio range
 (300 m). They never hear the new plan, wait at the landing node they booked, and run flat there.
-What was tried against it, on the same 40 maps (maps 0–19 for `seek_ugv`):
+What was tried against it, on the same 40 maps (maps 0–19 for seeking the UGV):
 
 | change | UAVs lost (missions losing one) | time to find, paired by map |
 |---|---|---|
 | none (no relaying), `ugv_timed_route` / `ugv_ctp_route` | 27 (18) / 28 (19) | |
-| relaying (`relay`, now on by default) | 24 (16) / 22 (16) | −2.0 ± 1.0 / −0.7 ± 1.9 min |
-| a UAV down to its reserve goes to look for the UGV (`seek_ugv`, no relaying) | 6 against 4 / 9 against 8 | +0.3 ± 0.6 / +0.2 ± 0.6 min |
+| relaying (now always on) | 24 (16) / 22 (16) | −2.0 ± 1.0 / −0.7 ± 1.9 min |
+| a UAV down to its reserve goes to look for the UGV (`seek_ugv`, no relaying; since removed) | 6 against 4 / 9 against 8 | +0.3 ± 0.6 / +0.2 ± 0.6 min |
 | with relaying, landings only where the UGV gets with a long detour at most half the time (`max_landing_risk: 0.5`, `ugv_ctp_route`) | 12 (11) | +17.0 ± 3.9 min |
 
 - **Relaying** reaches few UAVs (with three robots and a 300 m radio, a few dozen relayed records
   per mission), but saves some, at no cost.
 - **Seeking** starts too late: at its reserve a UAV has about 1 km of flight left, and the UGV is
-  usually further away than that. Off by default.
+  usually further away than that. Removed ([controllers.md](controllers.md#tried-and-removed)).
 - **Risk-aware landings** halve the UAVs lost but cost 17 min. `ugv_ctp_route` publishes, per
   route index, the chance it gets there with no detour longer than the hover slack a UAV keeps
   (90 s): one in the way of no node that may be blocked (its blockage model) and whose blockage
@@ -765,10 +761,10 @@ What was tried against it, on the same 40 maps (maps 0–19 for `seek_ugv`):
 
 **A messenger.** With a standby UAV on the team (`ugv_timed_route` + `uav_near_scout` +
 `uav_far_scout`), the UGV sends it to a UAV out of touch that it can no longer meet in time where
-that UAV waits (`messenger`, on by default; [controllers.md](controllers.md#dock-booking-dock_bookingpy-how-the-uavs-share-the-dock)).
+that UAV waits (always on since; [controllers.md](controllers.md#dock-booking-dock_bookingpy-how-the-uavs-share-the-dock)).
 Same 40 large maps with cut-offs, relaying on:
 
-| `messenger` | expected | UAVs lost (missions losing one) | not found |
+| messenger | expected | UAVs lost (missions losing one) | not found |
 |---|---|---|---|
 | off | 107.5 ± 2.9 min | 18 (16) | 1 |
 | on | −2.3 ± 2.2 min (21 maps unchanged: it was never called) | 6 (5) | 0 |

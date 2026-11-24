@@ -34,9 +34,9 @@ from .common import PathFn, SearchConfig, dist, footprint_matrix
 
 @dataclass
 class SortieConfig(SearchConfig):
-    relocation_radius_m: float = 800.0  # roads covered: drive to the most UAV belief within this radius
-    fill_tours: bool = True  # True: use the whole energy budget (OP-mD); False: keep the best-rate prefix
-    rendezvous_slack_s: float = 60.0  # hover a UAV keeps spare at its landing: lets the UGV divert to a sighting
+    # Hover a UAV budgets at its landing beyond the dock itself: a margin for the UGV running late, which also
+    # lets the UGV divert to a sighting or go round a blockage
+    rendezvous_slack_s: float = 90.0
     # > 0: each road node found missing from the map that no robot has looked at (a frontier) scores the target
     # chance of this much road beyond it (the prior's per metre of mapped road), times the share of the area
     # within half of it not yet searched. 0: off
@@ -97,7 +97,7 @@ class SortiePlanner:
     def energy_budget(self, energy: float) -> float:
         """Energy the UAV can spend on flying and hovering before the landing."""
         e, d = self.uav.energy, self.setup.docking
-        hover = d.dock_duration_s + self.cfg.hover_margin_s + self.cfg.rendezvous_slack_s
+        hover = d.dock_duration_s + self.cfg.rendezvous_slack_s
         return energy - self.cfg.uav_reserve_fraction * e.capacity - e.hover_cost(hover)
 
     def max_tour_length(self, budget: float, tau: float) -> float:
@@ -193,7 +193,8 @@ class SortiePlanner:
                   belief_weight: float = 0.0) -> tuple[list[int], list[float]]:
         """Greedy belief-orienteering road route of about ``horizon_s``. Sweeps ``m`` in place.
         ``claim_eta`` marks the UAV-grid nodes already taken (-inf), which relocation ignores.
-        The next node is chosen by shortest distance; ``path_fn`` plans the way to it (default:
+        The next node is the one with the best ``belief in footprint / (distance by road +
+        offset)``; ``path_fn`` plans the way to it (default:
         the shortest way). With ``belief_weight`` > 0, ``path_fn`` also gets a reward per road
         node: its share of the belief left in its footprint (a cell seen from k road nodes
         gives each 1/k), in metres at ``belief_weight`` / the chosen node's score (belief per
@@ -206,17 +207,14 @@ class SortiePlanner:
         cur = src
         while times[-1] < horizon_s:
             value = self.F_road @ self.seen(m, self.p_ugv)
-            d, pred = road.distances_from(cur, limit=cfg.belief_radius_m)
+            d, pred = road.distances_from(cur)
             ok = cand & np.isfinite(d) & (value > 0)
-            if ok.any():
-                best = int(np.argmax(np.where(ok, value / (d + cfg.belief_distance_offset_m), -np.inf)))
-                path = road.path_from_predecessors(pred, cur, best)
-            else:  # nothing in range: the nearest road node with belief left
-                path, _ = road.nearest_matching(cur, cand & (value > 0))
-                if not path:
-                    break
+            if not ok.any():  # no road node it can reach has belief left
+                break
+            best = int(np.argmax(np.where(ok, value / (d + cfg.belief_distance_offset_m), -np.inf)))
+            path = road.path_from_predecessors(pred, cur, best)
             if path_fn is not None and len(path) > 2:
-                if belief_weight > 0 and ok.any():
+                if belief_weight > 0:
                     rate = value[best] / (d[best] + cfg.belief_distance_offset_m)
                     share = self.F_road @ (self.seen(m, self.p_ugv) / self._seers)
                     path = path_fn(cur, path[-1], belief_weight / rate * share)[0] or path
@@ -241,7 +239,17 @@ class SortiePlanner:
             cand[n] = False
         return gained
 
+    def sortie_sweep_radius(self) -> float:
+        """The radius of a disc the size of what one sortie on a full battery can sweep: its flight
+        (above the reserve, at speed) times its sensor's swath."""
+        e, v = self.uav.energy, self.uav.speed
+        length = (1.0 - self.cfg.uav_reserve_fraction) * e.capacity / (e.idle_power + e.energy_per_m * v) * v
+        return float(np.sqrt(length * 2.0 * self.uav.sensor.range_m / np.pi))
+
     def _relocation_path(self, m, src: int, horizon_s: float, claim_eta: np.ndarray) -> list[int]:
+        """Roads covered: the way to the road node within half the horizon's drive whose
+        surroundings hold the most UAV belief (within ``sortie_sweep_radius``: what a sortie
+        from there could sweep), per (distance + offset)."""
         a = np.where(claim_eta < np.inf, 0.0, self.F_air @ self.seen(m, self.p_air))
         if not (a > 0).any():
             return []
@@ -249,7 +257,7 @@ class SortiePlanner:
         reach = np.flatnonzero(np.isfinite(d))
         if len(reach) > 200:
             reach = reach[np.linspace(0, len(reach) - 1, 200).astype(int)]
-        near = self.air.nodes_within(self.road.positions[reach], self.cfg.relocation_radius_m)
+        near = self.air.nodes_within(self.road.positions[reach], self.sortie_sweep_radius())
         score = np.array([a[idx].sum() for idx in near]) / (d[reach] + self.cfg.belief_distance_offset_m)
         best = int(reach[int(np.argmax(score))])
         return self.road.path_from_predecessors(pred, src, best) if best != src else []
@@ -261,16 +269,15 @@ class SortiePlanner:
         return lambda length, value: (ugv_value + value) / (overhead + max(tau, length / v))
 
     def chain_tour(self, m, t_ugv: np.ndarray, start, end, L_max: float, tau: float, ugv_value: float,
-                   claim_eta: np.ndarray, t_off: float, extra=None):
+                   claim_eta: np.ndarray, t_off: float):
         """Greedy tour from ``start`` to ``end``: the next node has the best ``belief /
         (distance + offset)`` among those that leave enough range to reach ``end``. Collects
         the most belief early, which matters for time to find. Belief in layers both robots see
         counts for the UAV only in cells it reaches before the UGV route sweeps them (``t_ugv``);
         the team value drops what both would sweep. ``claim_eta``: per UAV-grid node, when another UAV
-        reaches it (inf: unclaimed, -inf: claimed outright). ``extra``: an optional ``(mass,
-        p_see)`` pair of per-cell rows, value only this UAV collects with its own chance of seeing
-        it (not the target's ``p_air``): worth ``mass · p_see``, and a look leaves ``mass · (1 -
-        p_see)``. Returns (rate, nodes, length, value), or None if ``end`` is out of range."""
+        reaches it (inf: unclaimed, -inf: claimed outright). The tour uses the whole energy budget:
+        it goes on while a node is in range. Returns (rate, nodes, length, value), or None if
+        ``end`` is out of range."""
         cfg, v = self.cfg, self.uav.speed
         L0 = dist(start, end)
         if L_max < L0:
@@ -278,9 +285,6 @@ class SortiePlanner:
         rate = self._rate(tau, ugv_value)
         own, common = m[self.own_layers], m[self.common_layers]  # per layer: (layers, cells)
         p_own, p_com = self.p_air[self.own_layers], self.p_air[self.common_layers]
-        if extra is not None:  # one more row seen by this UAV only, with its own detection chance
-            own = np.vstack([own, np.asarray(extra[0], float)[None]])
-            p_own = np.vstack([p_own, np.asarray(extra[1], float)[None]])
         p_both = p_com * self.p_ugv[self.common_layers]  # swept by both: counted twice
         t_ugv = np.where(t_ugv <= tau, t_ugv, np.inf)  # the UGV stops at k
         value = self.F_air @ ((own * p_own).sum(0) + (common * p_com).sum(0))
@@ -312,7 +316,5 @@ class SortiePlanner:
             common[:, cells] = np.where(later, common[:, cells] * (1.0 - p_com[:, cells]), common[:, cells])
             vals = Fc @ ((own * p_own).sum(0) + (common * p_com).sum(0) * (t_ugv > flown / v))
             length = flown + float(to_end[c])
-            r = rate(length, uav_value - overlap)
-            if r > best[0] or cfg.fill_tours:
-                best = (r, list(order), length, uav_value)
+            best = (rate(length, uav_value - overlap), list(order), length, uav_value)
         return best

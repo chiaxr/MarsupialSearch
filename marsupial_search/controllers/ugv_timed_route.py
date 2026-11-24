@@ -14,7 +14,7 @@ Dock queue
     (it ran out of energy on the way down), is dropped.
 Broadcast
     The route, its arrival times and the queue (with each booked tour) in its ``"status"``
-    when they change, and every ``route_resend_s``.
+    when they change, and every ``relay_period_s``.
 Sightings
     The one pursued is the *lead* (``common.Lead``): a certain sighting, or an uncertain one (a
     UAV flying high may sight things that are not the target) once the belief puts the target
@@ -63,7 +63,7 @@ Recovery
     best meets the UAV: a node of the route between the stops around it, or of the shortest
     way there (skipping the route in between). The UAV flies there from where its tour ends,
     as it reports in its status (or as booked). A UAV out of touch (no status for
-    ``uav_stale_s``) is only met within radio range of that point, so it hears the UGV there.
+    ``stale_s``) is only met within radio range of that point, so it hears the UGV there.
 Road planner (``road_planner``)
     How the UGV gets round a blocked node, to a sighting and to a moved landing (and, with
     ``ctp_search_legs``, from one node of its search route to the next it chooses).
@@ -77,8 +77,8 @@ Standby UAVs
     A UAV on standby (``uav_near_scout``) leaves the dock only when called: just before another UAV
     lands while it is on the dock, when the route runs into a blocked node within
     ``call_radius_m`` that cuts off nearby road nodes with belief left round them, to search
-    them (``_cut_off``), and (``messenger``) as a messenger to a UAV out of touch that can no
-    longer be met in time where it waits: it flies there, relaying tells that UAV the UGV's plan,
+    them (``_cut_off``), and as a messenger to a UAV out of touch that can no longer be met in
+    time where it waits: it flies there, relaying tells that UAV the UGV's plan,
     and the UGV plans to meet it as if in touch from then. It lands wherever the dock is free and
     stays (see ``dock_booking``).
 """
@@ -114,17 +114,13 @@ from .sortie_planner import SortiePlanner
 class UgvTimedRouteConfig(DockBookingConfig):
     route_horizon_s: float = 0.0  # route kept planned this far ahead (0: one slot per UAV plus a full sortie)
     route_replan_s: float = 60.0  # re-plan the unpromised part of the route this often
-    route_resend_s: float = 5.0  # re-broadcast an unchanged route this often
     max_late_s: float = 120.0  # beyond its landing time and slack: the UGV gives up on a UAV
-    uav_stale_s: float = 10.0  # a UAV's status older than this: it is out of touch (recovery meets it within radio range)
     recover_gain_s: float = 60.0  # after a re-route: move a late landing if that lands the UAV this much sooner
-    call_radius_m: float = 250.0  # the route runs into a blocked node this close: maybe call a standby UAV to scout it
-    call_reach_m: float = 500.0  # cut off: road nodes this far from the UGV by road (before the blockage) ...
-    call_gain_m: float = 200.0  # ... that the blockage puts this much further away by road (or out of reach)
-    call_min_belief: float = 0.005  # call the standby UAV if the belief it can see around them is at least this
-    pocket_weight: float = 2.0  # belief round nodes the blockage puts out of reach counts this many times
+    # The route runs into a blocked node this close: maybe call a standby UAV to scout the road nodes it cuts off,
+    # those within twice this of the UGV by road (before the blockage) that it puts 0.8 times this further away
+    call_radius_m: float = 250.0
+    call_min_belief: float = 0.005  # ... if the belief it can see round them reaches this (round those out of reach: twice)
     call_timeout_s: float = 15.0  # a standby UAV called to a blocked node that has not booked its landing by then stays docked
-    messenger: bool = True  # a UAV out of touch can no longer be met in time: send the standby UAV to tell it where (with relay)
     verify: bool = True  # a sighting the UGV cannot get within sensor range of: a standby UAV whose sighting ends the mission verifies it ...
     verify_radius_m: float = 500.0  # ... called from the road node nearest it, or from where the UGV is if this close to it ...
     verify_detour_m: float = 300.0  # ... once a blockage makes the UGV's drive there this much longer (or cuts it off)
@@ -425,7 +421,7 @@ class TimedRouteUgv(BookingRobot):
         that (flying on, hovering, landing with its reserve), and whether it is in touch: from
         its status if fresh, else as booked."""
         p = self.peers.get(b["uav"])
-        fresh = p is not None and now - p["t"] <= self.cfg.uav_stale_s
+        fresh = p is not None and now - p["t"] <= self.cfg.stale_s
         x, y, t, spare = p["free"] if fresh and p.get("free") is not None else b["free"]
         return (x, y), t, spare, fresh
 
@@ -531,7 +527,7 @@ class TimedRouteUgv(BookingRobot):
         index ``head``. Relaying tells ``u`` the UGV's plan once the messenger is in radio range; from
         then the UGV plans to meet ``u`` as if in touch (``_check_landings``). False if it cannot."""
         m, link = s.docked_uav, self._link_range()
-        if not (self.cfg.messenger and self.cfg.relay) or link is None or u in self.messengers \
+        if link is None or u in self.messengers \
                 or (u, self.bookings[u]["plan_id"]) in self.messenger_failed \
                 or m is None or m == u or m not in self.standby or m in self.lost \
                 or self.swap_end.get(m, 0.0) > now + 60.0 \
@@ -743,16 +739,16 @@ class TimedRouteUgv(BookingRobot):
             return
 
     def _cut_off(self, old: TraversabilityGraph, src: int, uav: RobotSpec) -> Optional[np.ndarray]:
-        """The road nodes a blockage cuts off from the UGV at node ``src``: within ``call_reach_m`` of
-        it by road on the map before (``old``), and now ``call_gain_m`` further away or out of
-        reach. None if the belief ``uav`` can see round them (the UGV's footprint there; a node
-        out of reach counts ``pocket_weight`` times) is below ``call_min_belief``: e.g. searched
-        already, by any robot."""
+        """The road nodes a blockage cuts off from the UGV at node ``src``: within ``2 r`` of it by
+        road on the map before (``old``), and now ``0.8 r`` further away or out of reach (``r`` =
+        ``call_radius_m``). None if the belief ``uav`` can see round them (the UGV's footprint
+        there; round a node out of reach, counting twice) is below ``call_min_belief``: e.g.
+        searched already, by any robot."""
         cfg, P = self.cfg, self.planner
-        d0, _ = old.distances_from(src, limit=cfg.call_reach_m)
+        d0, _ = old.distances_from(src, limit=2.0 * cfg.call_radius_m)
         d1, _ = self.road.distances_from(src)
         near = np.flatnonzero(np.isfinite(d0) & ~self.road.blocked[:old.n_nodes])
-        cut = near[d1[near] - d0[near] >= cfg.call_gain_m]
+        cut = near[d1[near] - d0[near] >= 0.8 * cfg.call_radius_m]
         if not len(cut):
             return None
         m = P.seen(P.searchable_mass(self.belief), P.detection(self.setup, uav))
@@ -760,7 +756,7 @@ class TimedRouteUgv(BookingRobot):
         def mass(nodes):
             return float(m[np.unique(P.F_road[nodes].indices)].sum()) if len(nodes) else 0.0
         pocket = cut[~np.isfinite(d1[cut])]
-        value = mass(cut) + (cfg.pocket_weight - 1.0) * mass(pocket)
+        value = mass(cut) + mass(pocket)
         return cut if value >= cfg.call_min_belief else None
 
     # -------------------------------------------------------------- verify
@@ -909,7 +905,7 @@ class TimedRouteUgv(BookingRobot):
         if self.blockage is not None:  # (ctp) per route index: the chance of getting there with no long detour
             if self.detour_road is not self.road:
                 self.detour_cache, self.detour_road = {}, self.road
-            slack_m = (self.cfg.rendezvous_slack_s + self.cfg.hover_margin_s) * self.spec.speed
+            slack_m = self.cfg.rendezvous_slack_s * self.spec.speed
             out["clear"] = clear_probabilities(self.road, self.nodes[self.cur:], self.blockage.probabilities(self.road),
                                                slack_m, self.detour_cache).round(3).tolist()
         return out
@@ -1019,7 +1015,7 @@ class TimedRouteUgv(BookingRobot):
         if self.pursuit == "done" and xy is not None and not self.pursuit_verify and self._again("ugv") \
                 and dist(s.position, xy) > self.spec.sensor.range_m and self._chance(self.rid, xy) > 0:
             self.pursuit = "none"  # the pass missed it: once out of range, another
-        if not self.cfg.pursue_sightings or xy is None or self.pursuit == "done":
+        if xy is None or self.pursuit == "done":
             return
         if self.pursuit == "planned" and self.pursuit_check is None:
             return
@@ -1186,7 +1182,7 @@ class TimedRouteUgv(BookingRobot):
         holding = {"uav": here[0]["uav"], "kind": here[0]["kind"]} \
             if ready and stationary and s.node == self.nodes[self.cur] else None
         out = {"stationary": stationary, "holding": holding}
-        if self.revision != self.sent_revision or now - self.sent_at >= self.cfg.route_resend_s:
+        if self.revision != self.sent_revision or now - self.sent_at >= self.cfg.relay_period_s:
             out["plan"] = self._plan_payload(s, now)
             self.sent_revision, self.sent_at = self.revision, now
         return out

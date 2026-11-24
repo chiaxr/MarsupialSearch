@@ -32,36 +32,25 @@ controller_params:
   ugv_timed_route:
     # shared search settings
     uav_reserve_fraction: 0.1      # UAV energy kept in hand at landing; sets the landing spacing
-    hover_margin_s: 30.0           # unused
-    belief_radius_m: 1500.0        # the next road node is chosen within this radius
     belief_distance_offset_m: 100.0  # a node scores belief in footprint / (distance + offset)
-    pursue_sightings: true         # drive over to confirm UAV sightings
     lead_pursue_p: 0.5             # an uncertain sighting (UAV flying high) is pursued once the target is this likely near it ...
     lead_drop_p: 0.1               # ... and dropped once below this (in between: the search gets to it as the belief says)
-    relocation_radius_m: 800.0     # roads covered: drive to the most UAV belief within this radius
-    fill_tours: true               # unused
-    rendezvous_slack_s: 60.0       # unused
+    rendezvous_slack_s: 90.0       # with road_planner: ctp, the UAVs' hover slack: a longer detour is a risk to a landing (clear); else unused
     frontier_length_m: 0.0         # > 0: a found road node no robot has looked at scores this much road's target chance (0: off)
     # dock booking: keep slot_s, stop_margin_s and uav_reserve_fraction the same as the UAVs'
     slot_s: 0.0                    # spacing of booked landings (0: automatic, see controllers.md)
     stop_margin_s: 3.0             # planned on top of each landing and take-off stop
-    relay: true                    # pass on the other robots' latest status to robots that lack it (marsupial_search/core/relay.py)
-    relay_period_s: 5.0            # ... unless their copy is less than this much older
+    relay_period_s: 5.0            # relay a robot's status to a neighbour whose copy is this much older (core/relay.py); also how often a plan or belief sync is re-sent
+    stale_s: 10.0                  # another robot's status (heard directly or relayed) older than this: out of touch
     # UGV route
     route_horizon_s: 0.0           # keep the route planned this far ahead (0: one slot per UAV, plus one, plus a full sortie)
     route_replan_s: 60.0           # re-plan the unpromised part of the route this often
-    route_resend_s: 5.0            # re-broadcast an unchanged route this often
     max_late_s: 120.0              # past a UAV's landing time and slack: drop its landing
-    uav_stale_s: 10.0              # no status from a UAV for this long: out of touch (recovery meets it within radio range)
     recover_gain_s: 60.0           # after a re-route: move a late landing if that lands the UAV this much sooner
     # standby UAVs (uav_near_scout)
-    call_radius_m: 250.0           # the route runs into a blocked node this close: maybe call a standby UAV to scout it
-    call_reach_m: 500.0            # cut off: road nodes this far from the UGV by road (before the blockage) ...
-    call_gain_m: 200.0             # ... that the blockage puts this much further away by road (or out of reach)
-    call_min_belief: 0.005         # call the standby UAV if the belief it can see round them is at least this
-    pocket_weight: 2.0             # belief round nodes the blockage puts out of reach counts this many times
+    call_radius_m: 250.0           # the route runs into a blocked node this close: maybe call a standby UAV to scout the road nodes it cuts off (within 2x this by road, now 0.8x this further) ...
+    call_min_belief: 0.005         # ... if the belief it can see round them is at least this (round those out of reach: counting twice)
     call_timeout_s: 15.0           # a called standby UAV that has not booked its landing by then stays docked
-    messenger: true                # a UAV out of touch can no longer be met in time: send the standby UAV to tell it where (needs relay)
     verify: true                   # a sighting the UGV cannot get within sensor range of: a standby UAV whose sighting ends the mission (sim.confirm_by) verifies it ...
     verify_radius_m: 500.0         # ... called from the road node nearest it, or from where the UGV is if this close to it ...
     verify_detour_m: 300.0         # ... once a blockage makes the UGV's drive there this much longer (or cuts it off)
@@ -80,36 +69,25 @@ controller_params:
   ugv_ctp_route:                   # ugv_timed_route with road_planner: ctp
     # shared search settings
     uav_reserve_fraction: 0.1      # UAV energy kept in hand at landing; sets the landing spacing
-    hover_margin_s: 30.0           # unused
-    belief_radius_m: 1500.0        # the next road node is chosen within this radius
     belief_distance_offset_m: 100.0  # a node scores belief in footprint / (distance + offset)
-    pursue_sightings: true         # drive over to confirm UAV sightings
     lead_pursue_p: 0.5             # an uncertain sighting (UAV flying high) is pursued once the target is this likely near it ...
     lead_drop_p: 0.1               # ... and dropped once below this (in between: the search gets to it as the belief says)
-    relocation_radius_m: 800.0     # roads covered: drive to the most UAV belief within this radius
-    fill_tours: true               # unused
-    rendezvous_slack_s: 60.0       # unused
+    rendezvous_slack_s: 90.0       # the UAVs' hover slack: a longer detour is a risk to a landing (clear)
     frontier_length_m: 0.0         # > 0: a found road node no robot has looked at scores this much road's target chance (0: off)
     # dock booking: keep slot_s, stop_margin_s and uav_reserve_fraction the same as the UAVs'
     slot_s: 0.0                    # spacing of booked landings (0: automatic, see controllers.md)
     stop_margin_s: 3.0             # planned on top of each landing and take-off stop
-    relay: true                    # pass on the other robots' latest status to robots that lack it (marsupial_search/core/relay.py)
-    relay_period_s: 5.0            # ... unless their copy is less than this much older
+    relay_period_s: 5.0            # relay a robot's status to a neighbour whose copy is this much older (core/relay.py); also how often a plan or belief sync is re-sent
+    stale_s: 10.0                  # another robot's status (heard directly or relayed) older than this: out of touch
     # UGV route
     route_horizon_s: 0.0           # keep the route planned this far ahead (0: one slot per UAV, plus one, plus a full sortie)
     route_replan_s: 60.0           # re-plan the unpromised part of the route this often
-    route_resend_s: 5.0            # re-broadcast an unchanged route this often
     max_late_s: 120.0              # past a UAV's landing time and slack: drop its landing
-    uav_stale_s: 10.0              # no status from a UAV for this long: out of touch (recovery meets it within radio range)
     recover_gain_s: 60.0           # after a re-route: move a late landing if that lands the UAV this much sooner
     # standby UAVs (uav_near_scout)
-    call_radius_m: 250.0           # the route runs into a blocked node this close: maybe call a standby UAV to scout it
-    call_reach_m: 500.0            # cut off: road nodes this far from the UGV by road (before the blockage) ...
-    call_gain_m: 200.0             # ... that the blockage puts this much further away by road (or out of reach)
-    call_min_belief: 0.005         # call the standby UAV if the belief it can see round them is at least this
-    pocket_weight: 2.0             # belief round nodes the blockage puts out of reach counts this many times
+    call_radius_m: 250.0           # the route runs into a blocked node this close: maybe call a standby UAV to scout the road nodes it cuts off (within 2x this by road, now 0.8x this further) ...
+    call_min_belief: 0.005         # ... if the belief it can see round them is at least this (round those out of reach: counting twice)
     call_timeout_s: 15.0           # a called standby UAV that has not booked its landing by then stays docked
-    messenger: true                # a UAV out of touch can no longer be met in time: send the standby UAV to tell it where (needs relay)
     verify: true                   # a sighting the UGV cannot get within sensor range of: a standby UAV whose sighting ends the mission (sim.confirm_by) verifies it ...
     verify_radius_m: 500.0         # ... called from the road node nearest it, or from where the UGV is if this close to it ...
     verify_detour_m: 300.0         # ... once a blockage makes the UGV's drive there this much longer (or cuts it off)
@@ -128,96 +106,56 @@ controller_params:
   uav_greedy_tour:
     # shared search settings
     uav_reserve_fraction: 0.1      # energy kept in hand at landing
-    hover_margin_s: 30.0           # extra hover budgeted at the landing
-    belief_radius_m: 1500.0        # unused
     belief_distance_offset_m: 100.0  # the next tour node scores belief in footprint / (distance + offset)
-    pursue_sightings: true         # unused
     lead_pursue_p: 0.5             # unused
     lead_drop_p: 0.1               # unused
-    relocation_radius_m: 800.0     # unused
-    fill_tours: true               # true: use the whole energy budget; false: keep the best-rate part of the tour
-    rendezvous_slack_s: 60.0       # spare hover kept at the landing, so the UGV can divert to a sighting
+    rendezvous_slack_s: 90.0       # hover budgeted at each landing beyond the dock itself: a margin for a late UGV, and room for it to divert to a sighting or round a blockage
     frontier_length_m: 0.0         # > 0: a found road node no robot has looked at scores this much road's target chance (0: off)
     # dock booking: keep slot_s, stop_margin_s and uav_reserve_fraction the same as the UGV's
     slot_s: 0.0                    # spacing of booked landings (0: automatic)
     stop_margin_s: 3.0             # planned on top of each landing and take-off stop
-    relay: true                    # pass on the other robots' latest status to robots that lack it (marsupial_search/core/relay.py)
-    relay_period_s: 5.0            # ... unless their copy is less than this much older
+    relay_period_s: 5.0            # relay a robot's status to a neighbour whose copy is this much older (core/relay.py); also how often a plan or belief sync is re-sent
+    stale_s: 10.0                  # another robot's status (heard directly or relayed) older than this: out of touch
     # UAV side of the booking
-    partner_stale_s: 10.0          # the UGV's status or route older than this: do not plan or land on it
-    sync_resend_s: 5.0             # a docked UAV re-sends its belief until the UGV returns the fused map
     plan_lead_s: 45.0              # book the next sortie this long before take-off (default: 30.0)
-    abort_reserve_fraction: 0.05   # in flight: skip the rest of the tour below this energy margin
     dock_retry_s: 3.0              # wait after a rejected or aborted landing
-    seek_ugv: false                # out of touch at its landing and down to its reserve: fly back along the UGV's route to find it
     max_landing_risk: 1.0          # land only where the UGV's plan (ugv_ctp_route) gives at least 1 - this chance of no long detour on its way (1: anywhere)
     trace_frontiers_m: 0.0         # > 0: in flight, detour to the nearest frontier within this distance, so it follows roads it finds (0: off)
   uav_far_scout:                   # flies high: uav_greedy_tour's keys, plus how it weighs belief
     # shared search settings
     uav_reserve_fraction: 0.1      # energy kept in hand at landing
-    hover_margin_s: 30.0           # extra hover budgeted at the landing
-    belief_radius_m: 1500.0        # unused
     belief_distance_offset_m: 100.0  # the next tour node scores belief in footprint / (distance + offset)
-    pursue_sightings: true         # unused
     lead_pursue_p: 0.5             # unused
     lead_drop_p: 0.1               # unused
-    relocation_radius_m: 800.0     # unused
-    fill_tours: true               # true: use the whole energy budget; false: keep the best-rate part of the tour
-    rendezvous_slack_s: 60.0       # spare hover kept at the landing, so the UGV can divert to a sighting
+    rendezvous_slack_s: 90.0       # hover budgeted at each landing beyond the dock itself: a margin for a late UGV, and room for it to divert to a sighting or round a blockage
     frontier_length_m: 0.0         # > 0: a found road node no robot has looked at scores this much road's target chance (0: off)
     # dock booking: keep slot_s, stop_margin_s and uav_reserve_fraction the same as the UGV's
     slot_s: 0.0                    # spacing of booked landings (0: automatic)
     stop_margin_s: 3.0             # planned on top of each landing and take-off stop
-    relay: true                    # pass on the other robots' latest status to robots that lack it (marsupial_search/core/relay.py)
-    relay_period_s: 5.0            # ... unless their copy is less than this much older
+    relay_period_s: 5.0            # relay a robot's status to a neighbour whose copy is this much older (core/relay.py); also how often a plan or belief sync is re-sent
+    stale_s: 10.0                  # another robot's status (heard directly or relayed) older than this: out of touch
     # UAV side of the booking
-    partner_stale_s: 10.0          # the UGV's status or route older than this: do not plan or land on it
-    sync_resend_s: 5.0             # a docked UAV re-sends its belief until the UGV returns the fused map
     plan_lead_s: 30.0              # book the next sortie this long before take-off
-    abort_reserve_fraction: 0.05   # in flight: skip the rest of the tour below this energy margin
     dock_retry_s: 3.0              # wait after a rejected or aborted landing
-    seek_ugv: false                # out of touch at its landing and down to its reserve: fly back along the UGV's route to find it
     max_landing_risk: 1.0          # land only where the UGV's plan (ugv_ctp_route) gives at least 1 - this chance of no long detour on its way (1: anywhere)
     trace_frontiers_m: 0.0         # > 0: in flight, detour to the nearest frontier within this distance, so it follows roads it finds (0: off)
     # weighing the belief its tours score (0: off)
-    near_route_m: 300.0            # belief this close to the UGV's route during a sortie counts less ...
-    near_route_weight: 0.25        # ... this much on the route, rising to full at near_route_m
-    recon_weight: 0.0              # once a blocked node is found: an unseen road node ahead is worth this many footprints (no gain found) ...
-    recon_from_s: 120.0            # ... on the UGV's route from this long after take-off ...
-    recon_to_s: 1800.0             # ... to this long
-    recon_window: takeoff          # takeoff: the window above | landing: by when the UGV hears of a find (when this UAV lands) ...
-    recon_react_s: 60.0            # landing: ... the UGV reaches the junction before the node this long after the landing ...
-    recon_horizon_s: 0.0           # ... to this long (0: one full sortie)
-    recon_mode: flat               # flat: as above | gated: from the start, by the chance a node is blocked, seen, and what its blockage would cost
-    recon_floor: 0.1               # gated: the weight of a node whose blockage breaks no landing and holds up little belief
-    recon_belief_s: 600.0          # gated: the belief the UGV's route sweeps this long after a node counts toward its weight (0: off)
-    block_prior: 0.05              # gated: prior share of road nodes blocked ...
-    block_prior_weight: 20.0       # ... worth this many road nodes seen
-    max_cutoff_fraction: 0.0       # gated: blockages cut off at most this share of the mapped road nodes (the generator's road_cutoff_fraction)
-    confirm_scale_s: 0.0           # τ: belief counts τ / (τ + the UGV's drive to confirm a sighting there) (no gain found)
+    near_ugv_route_m: 300.0        # belief this close to the UGV's route during a sortie counts less ...
+    near_ugv_route_weight: 0.25    # ... this much on the route, rising to full at near_ugv_route_m
   uav_near_scout:                  # the UAV side of the booking, as uav_greedy_tour, plus its calls
     # shared search settings
     uav_reserve_fraction: 0.1      # energy kept in hand at landing
-    hover_margin_s: 30.0           # extra hover budgeted at the landing
-    belief_radius_m: 1500.0        # unused
     belief_distance_offset_m: 100.0  # the next tour node scores belief in footprint / (distance + offset)
-    pursue_sightings: true         # unused
     lead_pursue_p: 0.5             # unused
     lead_drop_p: 0.1               # unused
-    relocation_radius_m: 800.0     # unused
-    fill_tours: true               # true: use the whole energy budget; false: keep the best-rate part of the tour
-    rendezvous_slack_s: 60.0       # spare hover kept at the landing, so the UGV can divert to a sighting
+    rendezvous_slack_s: 90.0       # hover budgeted at each landing beyond the dock itself: a margin for a late UGV, and room for it to divert to a sighting or round a blockage
     frontier_length_m: 0.0         # > 0: a found road node no robot has looked at scores this much road's target chance (0: off)
     slot_s: 0.0                    # unused (it lands where the dock is free)
     stop_margin_s: 3.0             # planned on top of each landing and take-off stop
-    relay: true                    # pass on the other robots' latest status to robots that lack it (marsupial_search/core/relay.py)
-    relay_period_s: 5.0            # ... unless their copy is less than this much older
-    partner_stale_s: 10.0          # the UGV's status or route older than this: do not plan or land on it
-    sync_resend_s: 5.0             # a docked UAV re-sends its belief until the UGV returns the fused map
+    relay_period_s: 5.0            # relay a robot's status to a neighbour whose copy is this much older (core/relay.py); also how often a plan or belief sync is re-sent
+    stale_s: 10.0                  # another robot's status (heard directly or relayed) older than this: out of touch
     plan_lead_s: 30.0              # book a sortie this long before the take-off it is called for
-    abort_reserve_fraction: 0.05   # in flight: skip the rest of the tour below this energy margin
     dock_retry_s: 3.0              # wait after a rejected or aborted landing
-    seek_ugv: false                # out of touch at its landing and down to its reserve: fly back along the UGV's route to find it
     max_landing_risk: 1.0          # land only where the UGV's plan (ugv_ctp_route) gives at least 1 - this chance of no long detour on its way (1: anywhere)
     trace_frontiers_m: 0.0         # > 0: in flight, detour to the nearest frontier within this distance, so it follows roads it finds (0: off)
     # its calls
@@ -232,20 +170,15 @@ controller_params:
   joint_planner:
     # shared search settings
     uav_reserve_fraction: 0.1      # energy every sortie must land with
-    hover_margin_s: 30.0           # extra hover budgeted at each landing
-    belief_radius_m: 1500.0        # greedy starting routes: next road node within this radius
     belief_distance_offset_m: 100.0  # greedy starts: belief in footprint / (distance + offset)
-    pursue_sightings: true         # route the UGV to confirm UAV sightings
     lead_pursue_p: 0.5             # an uncertain sighting (UAV flying high) is pursued once the target is this likely near it ...
     lead_drop_p: 0.1               # ... and dropped once below this (in between: the search gets to it as the belief says)
-    relocation_radius_m: 800.0     # greedy starts: roads covered, drive to the most UAV belief within this radius
-    fill_tours: true               # greedy starts: use each sortie's whole energy budget
-    rendezvous_slack_s: 60.0       # spare hover budgeted at each landing
+    rendezvous_slack_s: 90.0       # hover budgeted at each landing beyond the dock itself: a margin for a late UGV, and room for it to divert to a sighting or round a blockage
     frontier_length_m: 0.0         # > 0: a found road node no robot has looked at scores this much road's target chance (0: off)
     slot_s: 0.0                    # unused
     stop_margin_s: 3.0             # planned on top of each landing and take-off stop
-    relay: true                    # pass on the other robots' latest status to robots that lack it (marsupial_search/core/relay.py)
-    relay_period_s: 5.0            # ... unless their copy is less than this much older
+    relay_period_s: 5.0            # unused
+    stale_s: 10.0                  # unused
     # joint search
     horizon_s: 2700.0              # the plan is scored this far ahead
     replan_s: 120.0                # re-plan at least this often (and after every dock event)

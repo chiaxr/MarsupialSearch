@@ -7,7 +7,7 @@ its section::
       - joint_planner             # a centralised controller's name
       - {ugv0: ugv_timed_route, uav0: uav_greedy_tour, uav1: uav_greedy_tour}   # or a policy per robot
     controller_params:            # per policy / controller: overrides of its config dataclass
-      uav_greedy_tour: {belief_radius_m: 2000}
+      uav_greedy_tour: {belief_distance_offset_m: 200}
     out: outputs/my_experiment
     scenario:
       base: small                 # large (5 km x 5 km, 3 towns) | small (1.5 km x 1.5 km, 1 town)

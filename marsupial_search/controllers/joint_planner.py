@@ -89,6 +89,11 @@ from .common import Lead, bypass, dist, pursuit_path
 from .dock_booking import LAND, TAKEOFF, DockBookingConfig, slot_spacing
 from .sortie_planner import SortiePlanner
 
+# An open sortie (one still in the air when the plan ends) is planned to land this long after it could:
+# a margin for what comes after the horizon, which the plan does not see. (Formerly hover_margin_s,
+# which the policies only ever added to rendezvous_slack_s and is now merged into it.)
+OPEN_LANDING_MARGIN_S = 30.0
+
 
 @dataclass
 class JointPlannerConfig(DockBookingConfig):
@@ -498,7 +503,7 @@ class JointPlannerController(MissionController):
         self.verify_xy = self.lead.xy if self._to_verify(S, prefix[-1]) else None
         self.verify_node = None if self.verify_xy is None else self.air_graph.nearest_node(self.verify_xy)
         self.pursuit_goal = None
-        if self.lead.xy is not None and self.cfg.pursue_sightings and not self.pursuit_done:
+        if self.lead.xy is not None and not self.pursuit_done:
             path = pursuit_path(self.road, self.lead.xy, prefix[-1])
             prefix = prefix + [int(n) for n in path[1:]]
             lock, self.pursuit_goal = len(prefix) - 1, prefix[-1]
@@ -624,7 +629,7 @@ class JointPlannerController(MissionController):
         for s in sorted(opened, key=lambda s: s.t_arrive):
             spec = self.setup.robots[s.uav]
             e = spec.energy
-            s.t_land = max(arrive[s.land_idx], s.t_arrive, dock_free) + cfg.hover_margin_s
+            s.t_land = max(arrive[s.land_idx], s.t_arrive, dock_free) + OPEN_LANDING_MARGIN_S
             s.e_end = s.e_start - e.travel_cost(s.length, spec.speed) \
                 - e.idle_power * (s.t_land - s.t_arrive + d.dock_duration_s)
             # A tour that ends before the next re-plan would leave the UAV waiting with no landing booked.

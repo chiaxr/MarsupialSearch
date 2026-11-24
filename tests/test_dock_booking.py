@@ -156,4 +156,6 @@ def test_a_pursuit_put_after_the_pin_takes_the_detour_once_it_fits(scenario):
         obs = sim.step(team.step(obs))
     assert ugv.pursuit_check is None and len(calls) >= 2
     assert ugv.pursuit == "planned" and ugv.pursuit_end < ahead()[0]  # now before the next stop
-    assert sighting not in ugv.nodes[ugv._pin():]  # the pursuit after the pin is gone
+    # the pursuit after the pin is gone (it was put ~60 nodes past it; the re-planned search may
+    # come back past the sighting hundreds of nodes later)
+    assert sighting not in ugv.nodes[ugv._pin():ugv._pin() + 150]

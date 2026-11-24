@@ -28,9 +28,9 @@ def test_relay_sends_what_a_neighbour_lacks_and_merges_records():
     assert r.outgoing(21.0) == {}  # the origin itself lacks nothing of its own
 
 
-def _uav(seek=False):
+def _uav():
     sim = Simulator(make_line_scenario())
-    uav = GreedyTourUav(BookingUavConfig(seek_ugv=seek))
+    uav = GreedyTourUav(BookingUavConfig())
     uav.reset("uav0", sim.setup)
     return uav
 

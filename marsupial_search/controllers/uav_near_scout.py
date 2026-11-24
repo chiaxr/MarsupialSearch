@@ -11,7 +11,7 @@ Making room
     UAV has left the dock.
 A blockage
     The UGV's route runs into a blocked node that cuts off nearby road nodes with belief left
-    round them (``ugv_timed_route``: ``call_reach_m``, ``call_gain_m``, ``call_min_belief``).
+    round them (``ugv_timed_route``: ``call_radius_m``, ``call_min_belief``).
     It takes off where the UGV is and searches UAV-grid nodes within ``scout_radius_m`` of
     those road nodes, choosing them by the belief left (so not what any robot has searched:
     it syncs its belief with the UGV's before planning). It lands as soon as its tour covers
@@ -22,7 +22,7 @@ A blockage
 
 A messenger
     The other UAV is out of radio range and the UGV can no longer meet it in time where it
-    waits (``ugv_timed_route``: ``messenger``). It flies to that point and waits there until it
+    waits (``ugv_timed_route``). It flies to that point and waits there until it
     hears that UAV (relaying then gives it the UGV's plan, and brings its status back), or until
     it must leave to land on time; its landing leaves it ``deliver_wait_s`` for that.
 To verify a sighting
@@ -204,7 +204,7 @@ class NearScoutUav(GreedyTourUav):
         sent to (relaying does the rest), or until it must leave to land on time."""
         if self.delivered or self.booking is None or len(self.waypoints) < 2:
             return False
-        heard = self.relay is not None and self.relay.neighbours.get(self.task["deliver"], ({}, -np.inf))[1] >= self.t0
+        heard = self.relay.neighbours.get(self.task["deliver"], ({}, -np.inf))[1] >= self.t0
         land = self.waypoints[-1]
         if heard or now + dist(self.waypoints[0], land) / self.spec.speed + 5.0 >= self.booking["t_land"]:
             self.delivered = True
