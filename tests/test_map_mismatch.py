@@ -5,6 +5,7 @@ import dataclasses
 import numpy as np
 import pytest
 from scipy.sparse.csgraph import connected_components
+from scipy.spatial import cKDTree
 
 from conftest import make_line_scenario
 from marsupial_search.controllers import DEFAULT_TEAM, make_team
@@ -126,6 +127,61 @@ def test_a_grown_map_stays_connected_and_the_target_may_be_by_a_missing_road(see
         generate_scenario(dataclasses.replace(base, road_unmapped_mode="grown"))
 
 
+@pytest.mark.parametrize("seed", [0, 1])
+def test_tracks_add_dead_ends_into_the_vegetation(seed):
+    base = small(seed)
+    plain, tracks = (generate_scenario(dataclasses.replace(base, track_roads=k)) for k in (0, 12))
+    deg = lambda g: np.diff(g.csr.indptr)  # noqa: E731
+    g0, g1 = plain.graphs[RobotType.UGV], tracks.graphs[RobotType.UGV]
+    assert g1.n_components() == 1 and g1.n_nodes > g0.n_nodes
+    assert (deg(g1) == 1).sum() >= (deg(g0) == 1).sum() + 6  # most tracks end in a dead end (some fork)
+    # The tracks' dead ends lie outside towns, a road node spacing from the node before; the towns are as they were.
+    new_leaf = (deg(g1) == 1) & (cKDTree(g0.positions).query(g1.positions)[0] > 1.0)
+    xy = g1.positions[new_leaf]
+    assert len(xy) >= 6 and (tracks.terrain[(xy[:, 1] // base.cell_m).astype(int), (xy[:, 0] // base.cell_m).astype(int)]
+                             != int(Terrain.URBAN)).all()
+    before = np.array([g1.positions[g1.neighbors(int(i))[0][0]] for i in np.flatnonzero(new_leaf)])
+    assert np.allclose(np.hypot(*(xy - before).T), 0.99 * base.fleet.ugv_sensor_range)
+    urban = int(Terrain.URBAN)
+    assert ((plain.terrain == urban) == (tracks.terrain == urban)).all()
+
+
+@pytest.mark.parametrize("seed", [0, 1])
+def test_unmapped_road_nodes_may_be_blocked_within_the_cutoff_share(seed):
+    cfg = dataclasses.replace(small(seed), road_unmapped_fraction=0.5, road_unmapped_mode="grow", track_roads=8,
+                              target_confirmable_roads="all", road_unmapped_blocked_fraction=0.1,
+                              road_cutoff_fraction=0.05)
+    sc = generate_scenario(cfg)
+    prior, mm, true_road = sc.graphs[RobotType.UGV], sc.road_mismatch, sc.true_road()
+    assert mm.blocked and min(mm.blocked) >= prior.n_nodes and set(mm.blocked) <= set(mm.new_nodes)
+    assert len(mm.blocked) <= round(0.1 * len(mm.new_nodes))
+    open_ = ~true_road.blocked
+    _, comp = connected_components(true_road.csr[open_][:, open_], directed=False)
+    assert open_.sum() - np.bincount(comp).max() <= 0.05 * true_road.n_nodes
+    assert prior.n_components() == 1 and sc.meta["road_cutoff_nodes"] == 0  # the map itself is whole
+    # The target is within UGV sensor range of a true road the UGV can reach.
+    _, comp = connected_components(true_road.csr, directed=False)
+    reach = comp == comp[sc.init["ugv0"].node]
+    pts = np.concatenate([np.linspace(true_road.positions[a], true_road.positions[b], 20)
+                          for a, b in true_road.edges if reach[a] and reach[b]])
+    assert np.hypot(*(pts - sc.target_xy).T).min() <= sc.robots["ugv0"].sensor.range_m
+
+
+@pytest.mark.parametrize("seed", [0, 1])
+def test_trees_cover_unmapped_roads_more(seed):
+    base = dataclasses.replace(small(seed), occlusion=True, road_unmapped_fraction=0.5, road_unmapped_mode="grow")
+    plain, more = (generate_scenario(dataclasses.replace(base, road_canopy_unmapped=c)) for c in (None, 0.9))
+    road = int(Terrain.ROAD)
+    unmapped = (more.terrain == road) & (more.map_terrain != road)
+    mapped = (more.terrain == road) & ~unmapped
+    assert unmapped.any() and np.allclose(more.occlusion.canopy[mapped], plain.occlusion.canopy[mapped])
+    assert np.allclose(more.occlusion.canopy[unmapped], 0.9 / base.road_canopy * plain.occlusion.canopy[unmapped])
+    assert more.occlusion.canopy[unmapped].mean() > more.occlusion.canopy[mapped].mean()
+    # The target's layers follow the canopy: under more trees, more of an unmapped road's mass is hidden from the air.
+    from marsupial_search.core import Layer
+    assert (more.layer_fractions[Layer.GROUND][unmapped] >= plain.layer_fractions[Layer.GROUND][unmapped] - 1e-12).all()
+
+
 def test_some_maps_get_cut_off_regions():
     cut = [generate_scenario(dataclasses.replace(small(s), road_blocked_fraction=0.05, road_cutoff_fraction=0.1))
            .meta["road_cutoff_nodes"] for s in range(4)]
@@ -194,6 +250,20 @@ def test_robots_find_missing_roads_and_the_ugv_can_drive_them():
     assert ups[0].new_nodes == {20: (125.0, 550.0), 21: (125.0, 600.0)} and ups[0].new_edges == ((2, 20), (20, 21))
     assert obs[-1].robots["ugv0"].node == 21
     assert sim.result().robot_stats["ugv0"]["map_changes_found"] == 2  # each node is found once per robot
+
+
+def test_a_blocked_unmapped_node_is_found_with_its_road():
+    sc = _mismatch_line()
+    mm = dataclasses.replace(sc.road_mismatch, blocked=(5, 21))
+    sim = Simulator(dataclasses.replace(sc, road_mismatch=mm), SimConfig(target=False))
+    sim.reset()
+    obs = _run(sim, {"ugv0": FollowPath((0, 1, 2, 20, 21))}, 40)
+    ups = [u for o in obs for u in o.map_updates if u.robot_id == "ugv0"]
+    k = GraphKnowledge(sim.setup.graphs[RobotType.UGV])
+    for u in ups:
+        k.add(u.blocked, u.new_nodes, u.new_edges)
+    assert k.graph.blocked[21] and not k.graph.blocked[20] and k.new_nodes[21] == (125.0, 600.0)
+    assert obs[-1].robots["ugv0"].node == 20  # it stops before the blockage
 
 
 @pytest.fixture(scope="module")
@@ -413,6 +483,22 @@ def test_a_found_road_node_no_robot_has_looked_at_is_a_frontier_worth_some_road(
     assert extra[:, cell].sum() == pytest.approx(extra.sum()) and 0 < extra.sum() <= on.road_density * 200.0
     belief.looked[:, 24, 5] = 0.0  # now a robot has looked there: its road beyond is known
     assert on.frontiers(belief) == [] and np.allclose(on.searchable_mass(belief), off.searchable_mass(belief))
+
+
+def test_a_blockage_call_also_searches_round_the_frontiers_near_the_cut_off_roads():
+    from marsupial_search.controllers.uav_near_scout import NearScoutUav, NearScoutUavConfig
+    sc = _mismatch_line()
+    setup = Simulator(sc).setup
+    for r, expect in ((150.0, True), (0.0, False)):
+        uav = NearScoutUav(NearScoutUavConfig(trace_frontiers_m=r))
+        uav.reset("uav0", setup)
+        uav.roads.add(new_nodes=dict(sc.road_mismatch.new_nodes), new_edges=sc.road_mismatch.new_edges)
+        uav.planner.set_road(uav.roads.graph)
+        uav.belief.looked[:, 22, 5] = 0.0  # node 20 looked at, its far end 21 (125, 600) not: a frontier
+        near, far = np.array([[125.0, 500.0]]), np.array([[600.0, 500.0]])  # 100 m and 480 m from it
+        pts = uav._scout_points(near)
+        assert (len(pts) == 2 and np.allclose(pts[1], uav.planner.road.positions[21])) == expect
+        assert len(uav._scout_points(far)) == 1  # too far from the cut-off roads
 
 
 def test_a_uav_tracing_frontiers_follows_a_road_it_finds_while_it_can_land_on_time():

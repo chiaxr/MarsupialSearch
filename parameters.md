@@ -19,7 +19,9 @@ the team runs entirely on the code defaults below.
 - Derived or tied: `abort_reserve_fraction` (half of `uav_reserve_fraction`); `call_reach_m` and
   `call_gain_m` (2 and 0.8 times `call_radius_m`); `pocket_weight` (folded in as "counts twice");
   `relocation_radius_m` (the radius of a disc one full sortie sweeps, about 700 m).
-- Deleted: `seek_ugv`, the 12 far-scout recon options, `confirm_scale_s`, `belief_radius_m`.
+- Deleted: `seek_ugv`, the 12 far-scout recon options, `confirm_scale_s`, `belief_radius_m`,
+  `trace_roads` and `trace_radius_m` (a blockage call now uses frontier tracing,
+  `trace_frontiers_m`).
 - Renamed: the far scout's `near_route_m`, `near_route_weight` to `near_ugv_route_m`,
   `near_ugv_route_weight`.
 

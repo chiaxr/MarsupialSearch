@@ -1,5 +1,7 @@
-# The large map with no towns (about 94 % vegetation) and a highway backbone across it, searching for a car, where most of the road
-# network is missing from the map: about 70 % of the road nodes are unmapped and 30 % are known.
+# The large map with no towns (about 94 % vegetation) and a highway backbone across it, with dead-end tracks off the roads,
+# searching for a car, where most of the road network is missing from the map: about 70 % of the road nodes are unmapped
+# and 30 % are known. Tree cover hides the unknown roads from the air more than the known ones, and 5 % of the unknown
+# road nodes are blocked (gates, washouts), some cutting off the rest of a track.
 # The known roads are one connected network grown from a random junction (road_unmapped_mode:
 # grow); the rest of the network is unknown. The target lies within UGV sensor range of a road the UGV can reach on the
 # true network (target_confirmable_roads: all), so it is usually by a road missing from the map,
@@ -19,8 +21,13 @@ scenario:
   target_object: car       # car | building | hiker
   n_urban: 0               # no towns: roads through vegetation only
   road_layout: backbone    # a highway backbone laid across the map first, so roads reach every part of it
+  track_roads: 60          # dead-end tracks (forking) into the vegetation, about 16 km of road
   road_unmapped_fraction: 0.7
   road_unmapped_mode: grow         # the known roads: one network grown from a junction (spread: at most about 0.45 unmapped)
+  road_unmapped_blocked_fraction: 0.05  # gates and washouts on the unknown roads ...
+  road_cutoff_fraction: 0.05       # ... cutting off at most this share of the road nodes
+  occlusion: true                  # tree cover hides the target and the roads from the air ...
+  road_canopy_unmapped: 0.9        # ... most of all the unknown roads (narrow tracks under trees: why the map lacks them)
   target_confirmable_roads: all    # the target may be by an unknown road
   fleet:
     uav_sensor_ranges: {uav0: 20, uav1: 50}  # the UAV grid follows the smaller one (28 m spacing)

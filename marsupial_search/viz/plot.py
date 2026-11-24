@@ -64,11 +64,12 @@ def draw_map(ax, scenario: Scenario, prior: bool = True, uav_grid: bool = False,
         ax.set_aspect("equal")
         ax.scatter(*road.positions.T, s=_node_marker_size(ax, scenario), c=NODE_FACE, edgecolors=NODE_EDGE,
                    linewidths=0.4, zorder=2.6)
+    pos = scenario.true_road(blocked=False).positions if mm else road.positions  # mapped nodes first, then missing
     cut = _cut_off_nodes(scenario)
-    if len(cut):  # mapped road nodes the blockages cut off from the rest
-        ax.scatter(*road.positions[cut].T, s=14, c=BLOCKED_COLOR, alpha=0.35, linewidths=0, zorder=2.65)
+    if len(cut):  # road nodes the blockages cut off from the rest
+        ax.scatter(*pos[cut].T, s=14, c=BLOCKED_COLOR, alpha=0.35, linewidths=0, zorder=2.65)
     if mm.blocked:
-        ax.scatter(*road.positions[list(mm.blocked)].T, marker="x", s=30, c=BLOCKED_COLOR, linewidths=1.4, zorder=2.7)
+        ax.scatter(*pos[list(mm.blocked)].T, marker="x", s=30, c=BLOCKED_COLOR, linewidths=1.4, zorder=2.7)
     if uav_grid:
         uav = scenario.graphs[RobotType.UAV]
         ax.scatter(*uav.positions.T, s=0.5, c="#555", alpha=0.3, zorder=2)
@@ -85,10 +86,20 @@ def draw_map(ax, scenario: Scenario, prior: bool = True, uav_grid: bool = False,
 
 
 def _cut_off_nodes(scenario: Scenario) -> np.ndarray:
-    """Mapped road nodes that the blocked ones cut off from the largest part of the map."""
-    if not scenario.meta.get("road_cutoff_nodes"):
-        return np.zeros(0, dtype=int)
-    road = scenario.graphs[RobotType.UGV].with_changes(blocked=scenario.road_mismatch.blocked)
+    """Mapped road nodes that the blocked ones cut off from the largest part of the map, and
+    missing ones that blocked missing ones cut off from the largest part of the true network."""
+    prior, mm = scenario.graphs[RobotType.UGV], scenario.road_mismatch
+    out = []
+    if scenario.meta.get("road_cutoff_nodes"):
+        out.append(_off_main(prior.with_changes(blocked=[b for b in mm.blocked if b < prior.n_nodes])))
+    if any(b >= prior.n_nodes for b in mm.blocked):
+        cut = _off_main(scenario.true_road())
+        out.append(cut[cut >= prior.n_nodes])
+    return np.concatenate(out) if out else np.zeros(0, dtype=int)
+
+
+def _off_main(road) -> np.ndarray:
+    """Open nodes outside the largest connected part of the open nodes."""
     _, comp = connected_components(road.csr, directed=False)
     open_ = ~road.blocked
     return np.flatnonzero(open_ & (comp != np.bincount(comp[open_]).argmax()))

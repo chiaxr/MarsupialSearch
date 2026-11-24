@@ -239,7 +239,8 @@ class TraversabilityUpdate:
     """Mismatches between a graph in :class:`MissionSetup` (the prior map) and the world, found
     by one robot's sensor (only those it had not found before).
 
-    ``blocked`` are prior nodes that cannot be traversed. ``new_nodes`` (index -> position, indices
+    ``blocked`` are nodes that cannot be traversed: prior nodes, or new nodes (given in ``new_nodes``
+    too, with their edges). ``new_nodes`` (index -> position, indices
     from the prior graph's ``n_nodes`` on) are nodes missing from the prior map, with
     ``new_edges``: each new node's edges, and the position of a new node at their far end even
     if it is out of sensor range. :class:`~marsupial_search.core.graph.GraphKnowledge` keeps track of them.

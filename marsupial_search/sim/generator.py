@@ -14,7 +14,8 @@ UGV cannot drive on). Construction order:
 3. Highways: the backbone, or (``road_layout="towns"``) a minimum spanning tree between
    urban centres, none with fewer than two towns.
 4. Rural roads: random points outside towns and roadless regions, joined by a
-   relative-neighbourhood graph (plus some Gabriel edges for loops).
+   relative-neighbourhood graph (plus some Gabriel edges for loops). Optionally
+   (``track_roads``), dead-end tracks off them (their own random stream).
 5. Merge near-duplicate nodes, subdivide long edges, keep the largest component,
    and rasterise the roads; every remaining non-urban cell is VEGETATION.
 6. Optionally (``occlusion``), what hides the target and the roads from the sensors
@@ -23,8 +24,10 @@ UGV cannot drive on). Construction order:
    building height over street width (``urban_canyon``).
 7. Optionally, a prior road map that differs from the true network (``MapMismatch``):
    stretches of road missing from the map (``road_unmapped_fraction``) and road nodes that
-   cannot be traversed (``road_blocked_fraction``). The robots are given the prior map. With
-   ``occlusion``, roads under trees are more likely to be missing from it. The map stays
+   cannot be traversed (``road_blocked_fraction`` of the mapped ones,
+   ``road_unmapped_blocked_fraction`` of the missing ones). The robots are given the prior map.
+   With ``occlusion``, roads under trees are more likely to be missing from it, and the trees
+   cover a missing road more (``road_canopy_unmapped``). The map stays
    connected (``road_unmapped_mode``: the stretches left off are spread over the network, or
    the mapped roads are one network grown from a junction).
 8. Optionally (``false_alarms``), what a UAV flying high mistakes for the target
@@ -69,6 +72,7 @@ terrain the robots get (``Scenario.map_terrain``), though the target may be on o
 
 from __future__ import annotations
 
+import dataclasses
 from dataclasses import dataclass, field
 from typing import Optional
 
@@ -165,10 +169,16 @@ class ScenarioConfig:
     backbone_min_spacing_m: float = 1200.0  # ... at least this far apart
     backbone_exits: int = 3  # backbone: roads that leave the map, each from the hub nearest its edge point
     backbone_loop_prob: float = 0.3  # backbone: chance of each extra link (a Delaunay edge not in the tree) that makes a loop
+    # dead-end tracks: each branches off a road (or an earlier track, so tracks fork) and wanders off into the
+    # vegetation, stopping short of towns, roadless regions, the map edge and other roads
+    track_roads: int = 0  # how many
+    track_length_m: tuple[float, float] = (150.0, 600.0)  # each one's length drawn from this range
+    track_clearance_m: float = 100.0  # how close a track may come to another road
     road_node_spacing_m: Optional[float] = None  # long road edges are split into nodes this far apart (None: the UGV sensor range)
     # road-map mismatch: the robots are given a prior road map that differs from the true network
     road_unmapped_fraction: float = 0.0  # share of road nodes missing from the map (whole stretches of road)
     road_blocked_fraction: float = 0.0  # share of mapped road nodes that cannot be traversed
+    road_unmapped_blocked_fraction: float = 0.0  # share of unmapped road nodes that cannot be traversed
     road_cutoff_fraction: float = 0.0  # blocked nodes may cut off at most this share of the road nodes from the rest (0: never)
     # how the mapped roads stay connected: "spread" (random stretches are left off where the map stays connected
     # without them: the unmapped share stops near 0.45) or "grow" (the mapped roads are one network grown from
@@ -180,6 +190,9 @@ class ScenarioConfig:
     canopy_spread: float = 0.3  # ... its spread (smooth noise, then clipped to [0, 1]) ...
     canopy_smoothing_m: float = 150.0  # ... and the scale it varies over
     road_canopy: float = 0.5  # a road through trees is covered by this share of their canopy
+    # ... and a road missing from the map by this share (None: road_canopy): roads hidden under trees are
+    # one reason roads are missing from a map made from the air
+    road_canopy_unmapped: Optional[float] = None
     urban_canyon: tuple[float, float] = (0.5, 2.0)  # per town, drawn from this range: building height over street width
     ground_veg_occlusion: float = 0.3  # from the ground, trees hide a look with this share of their canopy
     # false alarms (sim.false_alarms): what a UAV flying high mistakes for the target (never a ground look)
@@ -466,6 +479,10 @@ def generate_scenario(cfg: Optional[ScenarioConfig] = None) -> Scenario:
                     continue
             roads.add_edge(gi, gj)
 
+    # 4b. dead-end tracks (their own random stream: the rest of the map is unchanged)
+    if cfg.track_roads > 0:
+        _add_tracks(roads, grid, urban_mask | roadless, cfg, np.random.default_rng([cfg.seed, 6]))
+
     # 5. clean up -----------------------------------------------------------
     road_graph = _finalize_roads(roads, cfg)
 
@@ -481,14 +498,20 @@ def generate_scenario(cfg: Optional[ScenarioConfig] = None) -> Scenario:
     full_road = road_graph
     road_graph, mismatch = _map_mismatch(full_road, cfg, np.random.default_rng([cfg.seed, 2]),
                                          None if occlusion is None else _at(grid, occlusion.canopy, full_road.positions))
-    reachable = road_graph.with_changes(blocked=mismatch.blocked)  # what a UGV can drive without the missing roads
+    # what a UGV can drive without the missing roads
+    reachable = road_graph.with_changes(blocked=[b for b in mismatch.blocked if b < road_graph.n_nodes])
     # The terrain as the robots know it, and the prior is built from: roads missing from the map look like vegetation.
     map_terrain = terrain
     if mismatch.new_nodes:
         mapped = np.zeros(grid.shape, dtype=bool)
         mapped[_road_cells(grid, road_graph, cfg.cell_m / 4)] = True
         map_terrain = terrain.copy()
-        map_terrain[(terrain == int(Terrain.ROAD)) & ~mapped] = int(Terrain.VEGETATION)
+        unmapped = (terrain == int(Terrain.ROAD)) & ~mapped
+        map_terrain[unmapped] = int(Terrain.VEGETATION)
+        if occlusion is not None and cfg.road_canopy_unmapped is not None:  # the trees cover a missing road more
+            canopy = occlusion.canopy.copy()
+            canopy[unmapped] = cfg.road_canopy_unmapped * _trees_round(canopy, terrain)[unmapped]
+            occlusion = dataclasses.replace(occlusion, canopy=canopy)
 
     uav_graph = _grid_graph(cfg.size_m, uav_grid_spacing(cfg))
 
@@ -668,6 +691,67 @@ def _add_highway(roads: _RoadBuilder, pts: np.ndarray, grid: GridSpec, urban_mas
         run = []
 
 
+def _add_tracks(roads: _RoadBuilder, grid: GridSpec, keep_out: np.ndarray, cfg: ScenarioConfig, rng) -> None:
+    """Add up to ``track_roads`` dead-end tracks. Each branches off a random point of the roads so
+    far (earlier tracks too, so tracks fork) at 60 to 120 degrees to the road, and goes on in steps
+    of the road node spacing, its heading wandering 20 degrees a step after the first, for a length drawn from
+    ``track_length_m``. It ends early where its next step would leave the map, enter ``keep_out``
+    (towns, roadless regions) or come within ``track_clearance_m`` of another road (near its start,
+    within 0.8 times its distance from there); a track that ends before half its length, or
+    before two steps, is dropped."""
+    step = 0.99 * road_node_spacing(cfg)  # (just under it, so no step is split in two)
+    W, H = cfg.size_m
+    lo, hi = cfg.track_length_m
+    clear = cfg.track_clearance_m
+    pos = lambda: np.array(roads.pos)  # noqa: E731
+
+    def samples():  # points every 10 m along every road so far
+        P, E = pos(), np.array(roads.edges, dtype=int).reshape(-1, 2)
+        pts = [_sample_segment(P[a], P[b], 10.0) for a, b in E]
+        return np.concatenate(pts) if pts else np.zeros((0, 2))
+
+    added = 0
+    for _ in range(cfg.track_roads * 10):
+        if added >= cfg.track_roads or not roads.edges:
+            break
+        P, E = pos(), np.array(roads.edges, dtype=int)
+        L = np.linalg.norm(P[E[:, 1]] - P[E[:, 0]], axis=1)
+        k = int(rng.choice(len(E), p=L / L.sum()))
+        a, b = E[k]
+        start = P[a] + rng.uniform(0.2, 0.8) * (P[b] - P[a])
+        along = np.arctan2(*(P[b] - P[a])[::-1])
+        heading = along + rng.choice([-1.0, 1.0]) * np.deg2rad(rng.uniform(60.0, 120.0))
+        length = rng.uniform(lo, hi)
+        tree = cKDTree(samples())
+        pts = [start]
+        while len(pts) * step <= length:
+            if len(pts) > 1:
+                heading += np.deg2rad(rng.normal(0.0, 20.0))
+            q = pts[-1] + step * np.array([np.cos(heading), np.sin(heading)])
+            if not (cfg.cell_m <= q[0] <= W - cfg.cell_m and cfg.cell_m <= q[1] <= H - cfg.cell_m):
+                break
+            seg = _sample_segment(pts[-1], q, cfg.cell_m / 2)[1:]
+            r, c = _cells_of(grid, seg)
+            if keep_out[r, c].any():
+                break
+            d = tree.query(seg)[0]
+            if (d < np.minimum(clear, 0.8 * np.linalg.norm(seg - start, axis=1))).any():
+                break
+            pts.append(q)
+        n_steps = len(pts) - 1
+        if n_steps < 2 or n_steps * step < length / 2:
+            continue
+        s_id = roads.add_node(start)  # split the road it branches off
+        roads.edges[k] = (int(a), s_id)
+        roads.add_edge(s_id, int(b))
+        prev = s_id
+        for q in pts[1:]:
+            cur = roads.add_node(q)
+            roads.add_edge(prev, cur)
+            prev = cur
+        added += 1
+
+
 def _finalize_roads(roads: _RoadBuilder, cfg: ScenarioConfig) -> TraversabilityGraph:
     pos = np.array(roads.pos)
     edges = np.array(roads.edges, dtype=int).reshape(-1, 2)
@@ -791,7 +875,9 @@ def _map_mismatch(road: TraversabilityGraph, cfg: ScenarioConfig, rng,
     the mapped roads are instead grown from a random junction (``_grow_mapped``) and the rest is
     left off. Blocked: random mapped nodes whose loss leaves the map connected, so a blockage forces a detour but every other mapped node
     stays reachable; with ``road_cutoff_fraction``, as long as the nodes cut off from the
-    largest part stay within that share of the nodes, on the map and on the ground. Mapped nodes
+    largest part stay within that share of the nodes, on the map and on the ground. Then
+    (``road_unmapped_blocked_fraction``) random unmapped nodes, as long as the nodes cut off on the
+    ground stay within that share (none without it, but a dead end's last node). Mapped nodes
     keep their order; the unmapped ones get the indices after them. With ``canopy`` (per road
     node), a stretch is tried earlier the more trees cover it (weight 0.1 + its mean canopy):
     a road under trees is harder to map from the air."""
@@ -820,6 +906,7 @@ def _map_mismatch(road: TraversabilityGraph, cfg: ScenarioConfig, rng,
                 hidden[inner] = False  # it was the only road between two parts of the map
     mapped = np.flatnonzero(~hidden)
     n_blocked = int(round(cfg.road_blocked_fraction * len(mapped)))
+    n_blocked_unmapped = int(round(cfg.road_unmapped_blocked_fraction * hidden.sum()))
     if not hidden.any() and n_blocked == 0:
         return road, MapMismatch()
     order = np.concatenate([mapped, np.flatnonzero(hidden)])
@@ -837,6 +924,13 @@ def _map_mismatch(road: TraversabilityGraph, cfg: ScenarioConfig, rng,
         m = open_[:prior.n_nodes]
         if _cut_off(prior.csr[m][:, m]) > cutoff_map or _cut_off(full[open_][:, open_]) > cutoff_full:
             open_[b] = True  # the only way past it, on the map or on the ground (cutting off too much)
+    n_mapped_blocked = int((~open_).sum())
+    for b in rng.permutation(np.arange(prior.n_nodes, n)) if n_blocked_unmapped else []:
+        if (~open_).sum() >= n_mapped_blocked + n_blocked_unmapped:
+            break
+        open_[b] = False
+        if _cut_off(full[open_][:, open_]) > cutoff_full:
+            open_[b] = True  # it would cut off too much of the road network
     return prior, MapMismatch(
         blocked=tuple(int(b) for b in np.flatnonzero(~open_)),
         new_nodes={int(index[h]): tuple(map(float, road.positions[h])) for h in np.flatnonzero(hidden)},
@@ -932,10 +1026,8 @@ def _occlusion(cfg: ScenarioConfig, grid: GridSpec, terrain: np.ndarray, cities:
     noise = (noise - noise.mean()) / max(noise.std(), 1e-12)
     trees = np.clip(cfg.canopy_mean + cfg.canopy_spread * noise, 0.0, 1.0)
     canopy = np.where(veg, trees, 0.0)
-    if road.any():  # the trees round a road: the canopy averaged over its neighbourhood
-        k = np.ones((3, 3))
-        near = convolve(canopy, k, mode="nearest") / np.maximum(convolve(veg.astype(float), k, mode="nearest"), 1e-12)
-        canopy[road] = cfg.road_canopy * near[road]
+    if road.any():
+        canopy[road] = cfg.road_canopy * _trees_round(canopy, terrain)[road]
     canyon = np.zeros(grid.shape)
     if urban.any() and cities:
         X, Y = grid.cell_centers()
@@ -947,6 +1039,14 @@ def _occlusion(cfg: ScenarioConfig, grid: GridSpec, terrain: np.ndarray, cities:
     tv = TARGET_VISIBILITY.get(cfg.target_object, TargetVisibility(0.0, 0.0, 1.0, 1.0))
     return Occlusion(canopy=canopy, canyon=canyon, ground_veg_occlusion=cfg.ground_veg_occlusion,
                      air_p=tv.air_p, ground_p=tv.ground_p)
+
+
+def _trees_round(canopy: np.ndarray, terrain: np.ndarray) -> np.ndarray:
+    """Per cell: the tree cover of the vegetation cells round it (3 x 3), averaged."""
+    veg = terrain == int(Terrain.VEGETATION)
+    k = np.ones((3, 3))
+    return convolve(np.where(veg, canopy, 0.0), k, mode="nearest") / \
+        np.maximum(convolve(veg.astype(float), k, mode="nearest"), 1e-12)
 
 
 def _false_alarms(cfg: ScenarioConfig, grid: GridSpec, terrain: np.ndarray, layer_fractions: np.ndarray,

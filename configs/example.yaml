@@ -157,14 +157,12 @@ controller_params:
     plan_lead_s: 30.0              # book a sortie this long before the take-off it is called for
     dock_retry_s: 3.0              # wait after a rejected or aborted landing
     max_landing_risk: 1.0          # land only where the UGV's plan (ugv_ctp_route) gives at least 1 - this chance of no long detour on its way (1: anywhere)
-    trace_frontiers_m: 0.0         # > 0: in flight, detour to the nearest frontier within this distance, so it follows roads it finds (0: off)
+    trace_frontiers_m: 0.0         # > 0: in flight, detour to the nearest frontier within this distance, so it follows roads it finds; on a blockage call, its tour also takes in the frontiers this close to the cut-off road nodes (0: off)
     # its calls
     scout_radius_m: 75.0           # called to a blockage: search UAV-grid nodes this close to the road nodes it cuts off
     scout_min_s: 60.0              # called to a blockage: fly at least this long ...
     scout_max_s: 600.0             # ... and land once it has covered the cut-off roads (within this), if the dock allows
     cover_fraction: 0.9            # covered: its tour sweeps this share of the belief the longest one would
-    trace_roads: true              # called to a blockage: follow the roads it finds missing from the map ...
-    trace_radius_m: 200.0          # ... within this radius of the blocked node
     nearby_m: 300.0                # making room: search UAV-grid nodes this close to the UGV's route until it lands back
     deliver_wait_s: 180.0          # a messenger: the time its landing leaves it to wait for the other UAV
   joint_planner:
@@ -223,10 +221,14 @@ scenario:
   backbone_min_spacing_m: 1200.0     # ... at least this far apart
   backbone_exits: 3                  # backbone: roads off the map edge, each to the nearest hub
   backbone_loop_prob: 0.3            # backbone: chance of each extra link that closes a loop
+  track_roads: 0                     # dead-end tracks, each off a road or an earlier track (so they fork), into the vegetation
+  track_length_m: [150.0, 600.0]     # each track's length drawn from this range (it ends early short of towns, roadless regions, the map edge ...)
+  track_clearance_m: 100.0           # ... and other roads: no closer than this
   road_node_spacing_m: null          # long road edges are split into nodes this far apart (null: the UGV sensor range)
   # road-map mismatch (README §1.6): the robots are given a road map that differs from the roads
   road_unmapped_fraction: 0.0        # share of road nodes missing from the map (whole stretches of road)
   road_blocked_fraction: 0.0         # share of mapped road nodes that cannot be traversed
+  road_unmapped_blocked_fraction: 0.0  # share of unmapped road nodes that cannot be traversed (within road_cutoff_fraction on the ground)
   road_cutoff_fraction: 0.0          # blocked nodes may cut off at most this share of the road nodes from the rest (0: never)
   road_unmapped_mode: spread         # the map stays connected: random stretches left off (up to about 0.45) | grow: the mapped roads grown from a junction (any share)
   # UAV grid
@@ -236,6 +238,7 @@ scenario:
   canopy_spread: 0.3                 # ... its spread (smooth noise, clipped to [0, 1]) ...
   canopy_smoothing_m: 150.0          # ... and the scale it varies over
   road_canopy: 0.5                   # a road through trees is covered by this share of their canopy
+  road_canopy_unmapped: null         # ... and a road missing from the map by this share (null: road_canopy): hidden roads are why maps miss them
   urban_canyon: [0.5, 2.0]           # per town, drawn from this range: building height over street width
   ground_veg_occlusion: 0.3          # from the ground, trees hide a look with this share of their canopy
   # false alarms (sim.false_alarms): what a UAV flying high mistakes for the target (never a ground look)

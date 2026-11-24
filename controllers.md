@@ -484,11 +484,13 @@ the scout configs it flies at street level with a front-facing camera (`fleet.ua
    so nothing already searched. It lands at the first route index, from `scout_min_s` (60 s) on,
    by which that tour sweeps `cover_fraction` (90 %) of what the longest one it may fly
    (`scout_max_s`, 600 s) would: as soon as it has covered them.
-3. **Tracing roads** (`trace_roads`). Called to a blockage, it follows any road it finds that is
-   missing from the map: it flies to the far end of each new road node it sees (within
-   `trace_radius_m`, 200 m, of the blocked node), dropping tour nodes from the end as needed to
-   land on time with its reserve. It reports what it finds like any UAV, so the UGV uses those
-   roads from its next re-plan.
+3. **Frontiers on a call** (with `trace_frontiers_m`, see
+   [roads beyond the map](#road-map-mismatch)). Its tour may also visit UAV-grid nodes within
+   `scout_radius_m` of the frontiers within `trace_frontiers_m` of the cut-off road nodes, where
+   roads found near the blockage go on; with the frontier reward (`frontier_length_m`) on, those
+   frontiers count towards what it must cover, so it may land later to reach them. In flight it
+   traces frontiers as on any sortie (not a messenger's or a verifier's). It reports the roads
+   it finds like any UAV, so the UGV uses them, e.g. as a way round, from its next re-plan.
 4. **As a messenger** (`deliver`). Its tour is one UAV-grid node, the nearest to where the other
    UAV waits; it lands at the first route index that leaves it `deliver_wait_s` (180 s) there
    (else the first it can reach, and if it can reach none, it books nothing and stays on the
@@ -722,9 +724,10 @@ current map, never on the true one. `common.bypass` takes a route round blocked 
     frontier found on an earlier sortie, often across the map.
   - *Tracing* (`trace_frontiers_m`, the UAV policies): in flight, a UAV detours to the nearest
     frontier within that distance it has not flown to yet, dropping tour nodes from the end to
-    land on time with its reserve (as the near scout's `trace_roads`, which `_detour` it shares).
-    Looking at it shows the next stretch, often the next frontier nearby: it follows the roads it
-    finds while it can. The near scout traces only while making room, not on a call.
+    land on time with its reserve. Looking at it shows the next stretch, often the next frontier
+    nearby: it follows the roads it finds while it can. The near scout traces while making room
+    and on a blockage call (whose tour also takes in the frontiers near the cut-off roads), not as
+    a messenger or a verifier.
   - *UGV tracing* (`ugv_timed_route`'s `trace_frontiers_m`): from the node it is at or driving to,
     with no stop there and no sighting to pursue, the UGV drives to the nearest frontier that far
     by road it has not driven to yet, and on to its next stop (with no stop ahead, the way there
@@ -755,6 +758,12 @@ current map, never on the true one. `common.bypass` takes a route round blocked 
   the UAVs reach a found road first, and the UGV's detours delay their landings. Using the whole
   slack did better on its own (−45 ± 18 and −48 ± 12), but for the flat UAV. Tracing costs the
   controllers more time per step (about 2 ms against 1.4).
+
+  They are off by default because they cost time on maps with only a few roads missing. On
+  `configs/large_car_mismatch.yaml` (10 % of roads missing, 5 % blocked; maps 0–19, scouts), the
+  reward (250 m, every robot) with UAV tracing (150 m) took +5.4 ± 4.0 min against both off
+  (+0.3 ± 0.4 on `small_car_scout`, 20 maps): there, a frontier is usually a short stub, worth
+  less than the belief a tour gives up to reach it.
 
 ## Tried and removed
 
@@ -806,6 +815,20 @@ tracing on) give the same trajectories before and after. The one exception is
   (its greedy starts use the same route); on 10 large maps with road mismatches, −2.3 ± 3.4 min
   for the scout team (faster on 5). Searching the whole road graph costs no measurable control
   time (1.54 against 1.52 ms per step on `large`).
+
+- *The near scout's own road tracing on a blockage call* (`trace_roads`, `trace_radius_m`). In
+  flight on a call, it flew to the far end of any road found missing from the map within 200 m of
+  the blocked node that it had not seen itself, dropping tour nodes from the end to land on time.
+  It duplicated frontier tracing (`trace_frontiers_m`), with a worse test for unexplored (only
+  its own looks, where `frontiers()` uses every robot's), and it could only cut into the call's
+  tour, never lengthen it. It never showed a gain (scouts, against off): −0.02 ± 0.03 min on 20
+  small maps, +2.3 ± 1.7 on 10 large maps with mismatches; at 600 m, −0.14 ± 0.09 and −1.2 ± 2.6.
+  A call now uses frontier tracing instead, and its tour also takes in the frontiers within
+  `trace_frontiers_m` of the cut-off roads (see
+  [`uav_near_scout`](#uav_near_scout-and-uav_far_scout)). With the frontier settings off (the
+  default), the change is +0.02 ± 0.03 min (small, 20 maps) and −0.8 ± 1.4 (large mismatch, 20
+  maps); with them on (reward 250 m, tracing 150 m), −0.13 ± 0.12 and −12.5 ± 6.9 (faster on 11
+  of 20) against `trace_roads` with the same settings.
 
 **Always on: the switch is gone.**
 

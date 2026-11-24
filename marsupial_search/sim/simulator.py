@@ -339,7 +339,7 @@ class Simulator:
                 self.robots[rid] = _SimRobot(spec, sc.graphs[spec.robot_type])
         # Road-map mismatches the robots can see: what each has seen, or found by running into it.
         self._road, self._n_prior = road, sc.graphs[RobotType.UGV].n_nodes
-        self._mismatch_ids = np.array(sorted(mm.blocked) + sorted(mm.new_nodes), dtype=int)
+        self._mismatch_ids = np.array(sorted(set(mm.blocked) | set(mm.new_nodes)), dtype=int)
         self._mismatch_tree = cKDTree(road.positions[self._mismatch_ids]) if mm else None
         self._blocked = set(mm.blocked)
         self._mismatch_seen: dict[str, set[int]] = {rid: set() for rid in self.robots}
@@ -833,7 +833,7 @@ class Simulator:
                 continue
             self._mismatch_seen[r.rid] |= new
             self._stats[r.rid]["map_changes_found"] += len(new)
-            added = sorted(new - self._blocked)
+            added = sorted(n for n in new if n not in self._blocked or n >= self._n_prior)  # with an unmapped node's road
             edges = sorted({(min(n, m), max(n, m)) for n in added for m, _ in self._road.neighbors(n)})
             nodes = {m: tuple(map(float, self._road.positions[m])) for e in edges for m in e if m >= self._n_prior}
             out.append(TraversabilityUpdate(r.rid, self.time, RobotType.UGV, tuple(sorted(new & self._blocked)),

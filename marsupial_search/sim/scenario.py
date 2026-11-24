@@ -26,7 +26,7 @@ class MapMismatch:
     """Where the true road network differs from the prior map ``Scenario.graphs[UGV]`` (the one the
     robots are given). Hidden from controllers: they find it with their sensors."""
 
-    blocked: tuple[int, ...] = ()  # prior road nodes that cannot be traversed
+    blocked: tuple[int, ...] = ()  # road nodes that cannot be traversed (mapped ones, and missing ones by index)
     # road nodes missing from the prior map: index (from its n_nodes on) -> position
     new_nodes: dict[int, tuple[float, float]] = field(default_factory=dict)
     new_edges: tuple[tuple[int, int], ...] = ()  # their edges

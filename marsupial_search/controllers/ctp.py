@@ -156,7 +156,8 @@ class BlockageModel:
 
     def probabilities(self, graph: TraversabilityGraph) -> np.ndarray:
         """Per node of ``graph`` (the current map): the chance it is blocked. Known blocked nodes
-        and nodes missing from the prior map (only mapped nodes are ever blocked) get 0."""
+        and nodes missing from the prior map get 0 (the model covers the mapped nodes only, though
+        with ``road_unmapped_blocked_fraction`` a found road may hold blockages too)."""
         key = (self.version, self.roads.version, graph.n_nodes)
         if key != self._p_key:
             p = np.zeros(graph.n_nodes)
