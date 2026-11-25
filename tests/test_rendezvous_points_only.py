@@ -190,3 +190,64 @@ def test_the_joint_planner_loses_no_uav_where_its_greedy_route_avoids_rendezvous
         make_team("joint_planner", {"joint_planner": {"iterations": 100}}))
     s = res.summary()
     assert s["depleted"] == 0 and s["rejected"] == 0 and s["sorties"] >= 6 and s["searched_prob"] > 0.8
+
+
+# ------------------------------------------- no rendezvous point in reach: the UAV stays on
+def test_a_docked_uav_books_no_landing_it_cannot_reach_and_stays_on():
+    # It used to book the earliest anyway, take off and run flat waiting there (large_car_mismatch:
+    # the UGV's route may run 40 min past no rendezvous point).
+    from marsupial_search.controllers.uav_greedy_tour import GreedyTourUav
+    ugv, s = _ugv_on(range(20), [17])
+    uav = GreedyTourUav()
+    uav.reset("uav0", ugv.setup)
+    uav.plan = {**ugv._plan_payload(s, 0.0), "t": 0.0}
+    uav.phase = "docked"
+    start = tuple(ugv.road.positions[0])
+    assert uav.plan_sortie(start, 1.0, 300.0, 1.0) is None  # 100 s of flight above its reserve: node 17 is 170 s away
+    assert not uav._may_undock()
+    sortie = uav.plan_sortie(start, 1.0, 2000.0, 1.0)  # (full: it books node 17)
+    assert sortie is not None and sortie.land_idx == 17
+    uav.phase = "airborne"  # in the air it must land somewhere: still the earliest
+    assert uav.plan_sortie(start, 1.0, 300.0, 1.0) is not None
+
+
+def test_the_ugv_carries_a_uav_that_books_no_landing_on_to_the_next_rendezvous_point():
+    ugv, s = _ugv_on(range(20), [0, 6, 12])
+    s = dataclasses.replace(s, docked_uav="uav0")
+    ugv.stops[0] = [{"kind": "takeoff", "uav": "uav0", "ready": 0.0}]
+    ugv._ride_along(s, 0.0)
+    ugv._ride_along(s, ugv.cfg.call_timeout_s)  # it waits that long for a booking
+    assert [st["uav"] for st in ugv.stops[0]] == ["uav0"]
+    ugv._ride_along(s, ugv.cfg.call_timeout_s + 1.0)
+    assert not ugv.stops[0] and [st["uav"] for st in ugv.stops[6]] == ["uav0"]
+    ugv._pull_takeoffs(s, 30.0)  # (not pulled back to where the UGV is)
+    assert not ugv.stops[0]
+    # Not with a landing booked, nor for a standby UAV (it leaves only when called).
+    for booked in (True, False):
+        ugv, s2 = _ugv_on(range(20), [0, 6, 12])
+        ugv.stops[0] = [{"kind": "takeoff", "uav": "uav0", "ready": 0.0}]
+        if booked:
+            ugv.bookings["uav0"] = {}
+        else:
+            ugv.standby.add("uav0")
+        ugv._ride_along(dataclasses.replace(s2, docked_uav="uav0"), 0.0)
+        ugv._ride_along(dataclasses.replace(s2, docked_uav="uav0"), 100.0)
+        assert [st["uav"] for st in ugv.stops[0]] == ["uav0"]
+
+
+def test_the_ugv_route_keeps_a_rendezvous_point_in_reach_of_the_uavs():
+    # UAVs with 500 energy fly 300 s with their reserve: the route may run 150 s (750 m) past the last
+    # rendezvous point. The search route took no account of them, and on the large maps ran 30-40 min
+    # past none, with the UAVs running flat waiting for one.
+    from marsupial_search.controllers.ugv_timed_route import TimedRouteUgv
+    for only in (True, False):
+        sc = _with_rendezvous(make_line_scenario(uav_capacity=500.0), [0], only)
+        ugv = TimedRouteUgv()
+        ugv.reset("ugv0", Simulator(sc, SimConfig()).setup)
+        ugv.nodes = list(range(20))
+        ugv._rendezvous_in_reach(0)
+        if not only:
+            assert ugv.nodes == list(range(20))
+            continue
+        # on to node 15 (750 m), then back the shortest way to node 0
+        assert ugv.nodes == list(range(16)) + list(range(14, -1, -1))

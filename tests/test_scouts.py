@@ -139,7 +139,9 @@ def scout_mission():
         return out
     NearScoutUav.plan_sortie = plan
     try:
-        res = Simulator(sc, SimConfig(radio=RadioConfig(range_m={t: 300.0 for t in RobotType}))) \
+        # Target-free, so the mission runs until the UGV is flat (about 85 min) and the scout is called
+        # several times: with a target, missions that long now find it long before.
+        res = Simulator(sc, SimConfig(radio=RadioConfig(range_m={t: 300.0 for t in RobotType}), target=False)) \
             .run(make_team(SCOUT_TEAM, NO_FRONTIERS))
     finally:
         NearScoutUav.plan_sortie = orig
@@ -149,8 +151,8 @@ def scout_mission():
 def test_the_scout_leaves_the_dock_only_when_called(scout_mission):
     res, sorties = scout_mission
     s = res.summary()
-    # Here the UGV runs flat before it finds the target (the small map's UGV has about 40 min); no UAV does.
-    assert res.outcome in ("found", "ugv_depleted") and s["rejected"] == 0
+    # The UGV runs flat (a target-free run); no UAV does.
+    assert res.outcome == "ugv_depleted" and s["rejected"] == 0
     assert not any(res.robot_stats[u]["depleted"] for u in ("uav0", "uav1"))
     ev = [(e.time, e.type, e.robot_id) for e in res.events if e.type in (EventType.DOCKED, EventType.UNDOCKED)]
     blocked = [xy for xy, _, _ in sorties if xy is not None]

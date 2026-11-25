@@ -445,6 +445,24 @@ def test_a_landing_the_uav_cannot_wait_for_moves_to_where_the_ugv_meets_it_in_ti
     _check_stops(ugv)
 
 
+def test_a_moved_landing_stays_put_once_the_uav_is_out_of_touch():
+    # The UAV (in touch) is free at node 5 long before the UGV gets to its landing at node 15, and
+    # cannot hover that long: the landing moves to where the UGV meets it near node 5. Once out of
+    # touch, the UGV used to plan on the UAV being at node 15 by the booked time, as first booked,
+    # and moved the landing back there, to wait for it (small_car_scout map 0: 16 min).
+    ugv, s = _ugv_on(range(20), 1000.0)
+    b = _book(ugv, s, 15, float(ugv._times(s, 0.0)[15]), slack_s=30.0)
+    ugv.peers["uav0"] = {"t": 1.0, "free": (*ugv.road.positions[5], 40.0, 30.0)}
+    ugv._check_landings(s, 1.0)
+    moved = b["land_idx"], b["t_land"]
+    assert b["land_idx"] < 8 and b["t_land"] < 100.0
+    assert b["free"][:2] == tuple(ugv.road.positions[b["land_node"]]) and b["free"][2] == b["t_land"]
+    ugv.peers["uav0"]["t"] = -100.0  # out of touch
+    ugv._check_landings(s, 1.0)
+    assert (b["land_idx"], b["t_land"]) == moved
+    _check_stops(ugv)
+
+
 def test_the_ugv_takes_the_shortest_way_to_a_uav_it_would_reach_too_late():
     # Along the upper road to node 9, back along the lower one and up to land at node 12: the UGV
     # gets there long after the UAV can wait. Out of touch, with a 40 m radio, the UAV can only be

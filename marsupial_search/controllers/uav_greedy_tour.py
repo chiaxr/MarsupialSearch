@@ -109,10 +109,20 @@ class GreedyTourUav(BookingUav):
         last = p["last_land"] if p["last_land"] is not None else now
         target = min(last + self._slot(p), t_start + flight)
         reach = self._reach(start, t_start, budget)
+        if self._stay_docked(idx, reach):
+            return None
         later = [i for i in idx if arr[i] >= target]
         order = ([later[0]] if later else []) + [i for i in idx[::-1] if not later or i < later[0]]
         pick = next((i for i in order if reach(i) >= 0), int(idx[0]))  # none reachable: the earliest
         return self._sortie(int(pick), start, t_start, energy, now)
+
+    def _stay_docked(self, idx: np.ndarray, reach) -> bool:
+        """``DockingSpec.rendezvous_points_only``, on the dock: no landing it can reach (``reach``) among
+        route indices ``idx`` (the UGV's route may run far from any rendezvous point). It then books
+        none and stays on; the UGV carries it on to the next rendezvous point (``ugv_timed_route``).
+        It used to book the earliest anyway, take off and run flat waiting there."""
+        return self.phase == "docked" and self.setup.docking.rendezvous_points_only \
+            and not any(reach(int(i)) >= 0 for i in idx)
 
     def _safe(self, idx: np.ndarray) -> np.ndarray:
         """The landing indices the UGV's plan says it gets to with no long detour on the way, with

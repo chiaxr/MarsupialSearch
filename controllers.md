@@ -165,6 +165,33 @@ take-off with no rendezvous point ahead goes to the route's end and moves on as 
 the UAV riding along. And another UAV may land right after a take-off at the same rendezvous
 point: when the pin is a take-off, the plan offers a *hand-over* (`handover`: the pin and when
 that take-off is done), so the other UAV may book its landing at the pin itself, not only after it.
+A UAV on the dock that has booked no landing `call_timeout_s` (15 s) after the UGV holds for its
+take-off (it can reach no rendezvous point on the route) rides along too: its take-off moves on to
+the next rendezvous point, where it tries again. And the UGV's route keeps one in reach: where a
+newly planned stretch would run on more than half a UAV's flight (with its reserve, about 11 min
+of driving) past the last rendezvous point, it is cut there and goes the shortest way to the
+nearest one, and is planned on from it. The search route takes no account of them: on the large
+maps 40 % of the UGV's driving was over 800 s from one, and with the cut 17 %.
+
+Docking only at rendezvous points first made the scouts (`ugv_timed_route` + `uav_near_scout` +
+`uav_far_scout`) much slower on the large maps, mostly through three bugs: the stale recovery
+meeting (see `ugv_timed_route`), a docked UAV booking a landing it could not reach (see
+`uav_greedy_tour`), and the route running far from any rendezvous point. Expected time to find
+(20 maps, 2 targets each; UAVs run flat out of 40 missions):
+
+| | `small_car_scout` | `large_car_mismatch` | UAVs flat (large) |
+|---|---|---|---|
+| docking anywhere, before rendezvous points | 11.2 ± 0.8 min | 111.5 ± 6.4 | 6 |
+| rendezvous points only, before the fixes | 13.6 ± 1.1 | 163.1 ± 6.8 | 22 |
+| rendezvous points only, with the fixes | 12.6 ± 0.9 | 138.1 ± 6.4 | 9 |
+| docking anywhere, with the fixes | 11.9 ± 0.8 | 115.1 ± 5.6 | 8 |
+
+Paired by map, the fixes save 24.9 ± 5.6 min on the large maps (1.0 ± 1.1 on the small ones),
+and change docking anywhere by no significant amount (+0.3 ± 5.1 large, +0.7 ± 0.7 small). Docking only at
+rendezvous points still costs +23.0 ± 8.2 min on the large maps (+0.7 ± 1.0 on the small): the
+detours to them, the holds there for the swap, a UAV riding along, and the ways round blockages,
+which still ignore them. The shorter swap (60 s, from 120 s) is not a factor: back at 120 s, the
+large maps took +3.0 ± 2.7 min.
 
 **Relaying** (always on). Each robot passes on the other robots' latest `"status"`
 (`core.Relay`: versioned by when its origin sent it, with a vector clock in every broadcast, so a
@@ -357,6 +384,11 @@ $v$ = 10 m/s, $r$ = 60 m).
 
   $$\epsilon d_m + P_{idle} (t_m - t_0) \le E_{spare}$$
 
+  The booking then names the new meeting as the UAV's tour end, so once the UAV is out of touch
+  the UGV keeps to it. It used to keep the tour end as first booked, and on the next check, out
+  of touch, moved the landing back to where it had been and held there for a UAV that was waiting
+  elsewhere (16 min on one small map, with that UAV hovering 9 min).
+
   ![Recovery: the candidate meetings are the route nodes between the stops around UAV A's landing and the nodes on the shortest way to it; out of touch, only those within radio range of where A's tour ends](docs/media/recovery_meeting.svg)
 
   The take-off follows to the first node the UGV reaches once the
@@ -418,7 +450,11 @@ recovery) goes on in any state, and the mission ends once the target is within i
    $$s = \max\left(110, \frac{1290 + 110}{2}\right) = 700 \mathrm{\ s}$$
 
    If it can't reach that
-   landing node in time, the UAV takes the latest earlier one it can. The UAVs therefore land in
+   landing node in time, the UAV takes the latest earlier one it can. With
+   `docking.rendezvous_points_only`, a UAV on the dock that can reach no rendezvous point on the
+   route books nothing and stays on (the simulator lets it undock only with a booking): the UGV
+   carries it on to the next one (see [`ugv_timed_route`](#ugv_timed_route)). It used to book the
+   earliest one anyway and run flat on the way. The UAVs therefore land in
    turn, each searching the stretch between its take-off and its landing. With
    `max_landing_risk` below 1 (off by default), it only considers landings that the UGV's plan
    (`ugv_ctp_route`'s `clear`, see [road-map mismatch](#road-map-mismatch)) says it gets to with no

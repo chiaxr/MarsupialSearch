@@ -12,6 +12,12 @@ Dock queue
     bookings are append-only and never move one another. A UAV that has not landed
     ``max_late_s`` after its landing time and slack, or after its landing should have ended
     (it ran out of energy on the way down), is dropped.
+Rendezvous points (``DockingSpec.rendezvous_points_only``)
+    Landings and take-offs go on rendezvous points only. The route is cut where it would run on
+    more than half a UAV's flight (with its reserve) past the last one, and goes the shortest way
+    to the nearest one from there (``_rendezvous_in_reach``), so a UAV in the air has one in reach.
+    A UAV on the dock that books no landing (it can reach none) stays on: its take-off moves on to
+    the next rendezvous point (``_ride_along``).
 Broadcast
     The route, its arrival times and the queue (with each booked tour) in its ``"status"``
     when they change, and every ``relay_period_s``.
@@ -335,6 +341,7 @@ class TimedRouteUgv(BookingRobot):
             self.extend_failed = len(new) < 2
             if not self.extend_failed:
                 self.nodes += [int(n) for n in new[1:]]
+                self._rendezvous_in_reach(len(self.nodes) - len(new))
                 self.revision += 1
                 return
         if self.setup.docking.rendezvous_points_only and not self.road.rendezvous[src] \
@@ -354,6 +361,41 @@ class TimedRouteUgv(BookingRobot):
             nb, length = nbs[0]
             self.nodes += [int(nb), src] * int(np.ceil(max(end - arr[-1], 0.0) / (2 * length / self.spec.speed)))
             self.revision += 1
+
+    def _rendezvous_in_reach(self, start: int) -> None:
+        """``DockingSpec.rendezvous_points_only``: cut the route after index ``start`` (fixed up to there)
+        where it would run on more than half a UAV's flight (with its reserve) past the last
+        rendezvous point, and drive the shortest way to the nearest one from there, so a UAV in the
+        air always has one in reach to land on (the route is planned on from it). The search route
+        takes no account of them: it used to run 30-40 min past none on the large maps, and the
+        UAVs ran flat waiting for one. (Cutting the ways round blockages as well showed no gain.)"""
+        rv = self.road.rendezvous
+        if not self.setup.docking.rendezvous_points_only or not rv.any() or start + 1 >= len(self.nodes):
+            return
+        uav = self.setup.robots[self.uavs[0]]
+        e = uav.energy
+        gap = 0.5 * (1.0 - self.cfg.uav_reserve_fraction) * e.capacity / (e.idle_power + e.energy_per_m * uav.speed)
+        gap_m, pos = gap * self.spec.speed, self.road.positions
+        d = 0.0  # driven since the last rendezvous point up to start
+        for k in range(start, 0, -1):
+            if rv[self.nodes[k]]:
+                break
+            d += dist(pos[self.nodes[k - 1]], pos[self.nodes[k]])
+        for k in range(start + 1, len(self.nodes)):
+            d += dist(pos[self.nodes[k - 1]], pos[self.nodes[k]])
+            if rv[self.nodes[k]]:
+                d = 0.0
+            elif d > gap_m:
+                src = int(self.nodes[k - 1])
+                far, _ = self.road.distances_from(src)
+                ok = np.flatnonzero(np.isfinite(far[:len(rv)]) & rv)
+                if not len(ok):
+                    return
+                path, _ = self._path(src, int(ok[np.argmin(far[ok])]))
+                self.nodes[k:] = [int(n) for n in path[1:]]
+                self.version += 1
+                self.revision += 1
+                return
 
     def _replan_tail(self, now: float, s: RobotState) -> None:
         """Drop the route after the last promised stop (and the node being driven to), then extend."""
@@ -634,7 +676,7 @@ class TimedRouteUgv(BookingRobot):
         arr = self._times(s, now)
         for i in sorted(i for i, sts in self.stops.items() if sts and sts[0]["kind"] == TAKEOFF):
             st = self.stops[i][0]
-            if "started" in st or i <= head or "call" in st:  # a standby UAV leaves where it is called
+            if "started" in st or i <= head or "call" in st or "ride" in st:  # a standby UAV leaves where it is called
                 continue
             lo = max([head] + [k + 1 for k, sts in self.stops.items() if sts and k < i])
             sooner = [k for k in range(lo, i) if arr[k] >= st["ready"] and self._rv(k)]
@@ -691,11 +733,45 @@ class TimedRouteUgv(BookingRobot):
             self.revision += 1
             arr = self._times(s, now)
 
+    def _ride_along(self, s: RobotState, now: float) -> None:
+        """``DockingSpec.rendezvous_points_only``: a UAV on the dock that has booked no landing
+        ``call_timeout_s`` after the UGV holds for its take-off (it can reach no rendezvous point on
+        the route in time, ``uav_greedy_tour``) stays on: its take-off moves on to the next
+        rendezvous point (or the route's end), where it tries again."""
+        if not self.setup.docking.rendezvous_points_only or s.node is None or s.node != self.nodes[self.cur]:
+            return
+        here = self.stops.get(self.cur, [])
+        st = here[0] if here else None
+        if st is None or st["kind"] != TAKEOFF or "started" in st or "call" in st or now < st["ready"] \
+                or s.docked_uav != st["uav"] or st["uav"] in self.bookings or st["uav"] in self.standby:
+            return
+        if now - st.setdefault("held", now) <= self.cfg.call_timeout_s:
+            return
+        k = self._rv_ahead(self.cur + 1) if self.cur + 1 < len(self.nodes) else None
+        if k is None:
+            if any(self.stops.get(j) for j in range(self.cur + 1, len(self.nodes))):
+                return
+            self._extend(now, s, until=now + self._horizon())
+            k = len(self.nodes) - 1
+        if k <= self.cur:
+            return
+        here.pop(0)
+        st.pop("held")
+        st["ride"] = True  # (not pulled back here: _pull_takeoffs)
+        self.stops.setdefault(k, []).insert(0, st)
+        if st is self.verify_call:
+            st["node"] = self.nodes[k]
+        self.version += 1
+        self.revision += 1
+
     def _set_landing(self, b: dict, land: dict, j: int, t_land: float, spare: float) -> None:
-        """Land UAV ``b["uav"]`` at route index ``j`` at ``t_land``, with ``spare`` energy left for waiting."""
+        """Land UAV ``b["uav"]`` at route index ``j`` at ``t_land``, with ``spare`` energy left for waiting.
+        Out of touch, the UGV then plans on the UAV being there by then (``b["free"]``), not where it
+        first booked: it used to move the landing back there (and wait for it) once out of touch."""
         dock = self.setup.docking
         b["land_idx"], b["land_node"], b["t_land"] = j, self.nodes[j], t_land
         b["slack"] = land["slack"] = max(spare, 0.0) / self.setup.robots[b["uav"]].energy.idle_power
+        b["free"] = (*map(float, self.road.positions[self.nodes[j]]), t_land, max(spare, 0.0))
         land["ready"] = t_land
         b["t_ready"] = t_land + dock.dock_duration_s + dock.swap_duration_s
         for st in self.stops.get(b["off_idx"], []):
@@ -1055,6 +1131,7 @@ class TimedRouteUgv(BookingRobot):
         self._check_landings(s, now)
         self._call_standby(s, now)
         self._push_takeoffs(s, now)
+        self._ride_along(s, now)
         if now - self.last_replan >= self.cfg.route_replan_s:
             self._replan_tail(now, s)
         else:

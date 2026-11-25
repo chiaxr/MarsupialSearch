@@ -447,8 +447,10 @@ class BookingUav(BookingRobot):
         return p["takeoffs"].get(self.rid)
 
     def _may_undock(self) -> bool:
-        """Take off now that the UGV holds for this UAV's take-off (and its battery is swapped)?"""
-        return True
+        """Take off now that the UGV holds for this UAV's take-off (and its battery is swapped)? With
+        ``DockingSpec.rendezvous_points_only``, only with a landing booked: it books none it cannot
+        reach (e.g. no rendezvous point near enough on the UGV's route), and stays on."""
+        return self.booking is not None or not self.setup.docking.rendezvous_points_only
 
     # --------------------------------------------------------------- docked
     def _step_docked(self, s: RobotState, now: float, obs: RobotObservation, gs: Optional[dict],

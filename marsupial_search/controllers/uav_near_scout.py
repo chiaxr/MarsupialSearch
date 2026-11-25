@@ -128,6 +128,8 @@ class NearScoutUav(GreedyTourUav):
         if not len(idx):
             return None
         reach = self._reach(start, t_start, P.energy_budget(energy))
+        if (task is None or task["for"] is None) and self._stay_docked(idx, reach):
+            return None  # (making room, it leaves in any case)
         if task is not None and task.get("verify") is not None:  # to the sighting
             return self._verify(idx, reach, start, t_start, energy, now, task)
         if task is not None and task.get("deliver"):  # a messenger: to where the other UAV waits
