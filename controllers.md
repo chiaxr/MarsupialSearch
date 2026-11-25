@@ -893,6 +893,18 @@ tracing on) give the same trajectories before and after. The one exception is
   default), the change is +0.02 ± 0.03 min (small, 20 maps) and −0.8 ± 1.4 (large mismatch, 20
   maps); with them on (reward 250 m, tracing 150 m), −0.13 ± 0.12 and −12.5 ± 6.9 (faster on 11
   of 20) against `trace_roads` with the same settings.
+- *Making room: landing back at the hand-over* (`land_at_handover`, near scout). With rendezvous
+  points on, the UGV does not wait for a near scout making room: it stands still only for the far
+  scout's landing, swap and take-off (median 75 s), then drives on, and the near scout lands at the
+  next rendezvous point on its route (in 139 of 143 episodes the first one), a median 2.3–6 min
+  after the far scout's take-off (p90 8–18 min). The switch let it book its landing at the far
+  scout's take-off point, right after it, as the UGV already allows for other UAVs. It did so in
+  about 70 % of episodes on `small_car_scout` and `large_car_partial` (a quarter on
+  `large_car_mismatch`), cutting the median time off the dock from 6.1 to 2.7 min and from 4.6 to
+  3.0 min, but not the time to find (on against off): +0.01 ± 0.02 min (`small_car_scout`, 20 maps),
+  +1.0 ± 3.6 (`large_car_mismatch`, 20), −1.0 ± 6.2 (`large_car_partial`, 10); UAVs run flat 18
+  against 22, and 9 against 7. The minutes it saves are search time near the route, which does
+  not matter much either (see `nearby_m`).
 
 **Always on: the switch is gone.**
 
