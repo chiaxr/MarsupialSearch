@@ -217,3 +217,44 @@ def test_disagreements_come_from_the_cached_patch_answers(folder, server):
     feats = read_geojson(folder / "vlm" / "disagreements.geojson")
     assert len(feats) == sum(v for k, v in out.items() if k != "patches") > 0
     assert all(f["properties"]["model"] != f["properties"]["osm"] for f in feats)
+
+
+class _FakeSam:
+    """Stands in for SAM 3: 'grass' is the green pixels, 'roof' the grey ones."""
+
+    name = "fake-sam"
+
+    def __init__(self):
+        self.calls, self.asked = 0, []
+
+    def __call__(self, image, prompts):
+        self.calls += 1
+        self.asked.append(list(prompts))
+        f = image.astype(float)
+        green = f[..., 1] > f[..., 0] + 20
+        return {p: (green if p == "grass" else ~green).astype(np.float32) for p in prompts}
+
+
+def test_sam3_prior_from_windows(folder):
+    from marsupial_search.realmap import segment
+
+    sam = _FakeSam()
+    cfg = segment.SegmentConfig(window_m=200.0, overlap=0.5, work_m=1.0)
+    shares = segment.segment_map(folder, sam, ["grass", "roof"], cfg, log=lambda *a: None)
+    assert sam.calls == 25  # 600 m: windows at 0, 100, ..., 400 each way
+    grass, roof = shares["grass"], shares["roof"]
+    assert grass.shape == (24, 24) and grass[:, :11].mean() > 0.9 and grass[:, 13:].max() < 0.05
+    np.testing.assert_allclose(grass + roof, 1.0, atol=1e-3)
+    assert (folder / "sam3" / "grass.png").exists() and (folder / "sam3" / "grass.pgw").exists()
+    out = segment.sam3_prior(folder, {"roof": roof}, "car")
+    assert out.name == "sam3_car.npy" and np.load(out)[:, 12:].sum() > 0.99
+    assert _scenario(folder, prior_model="map", map_prior="sam3_car").prior[:, 12:].sum() > 0.95
+    # cached per window: a rerun asks nothing, a new prompt asks only for itself
+    segment.segment_map(folder, sam, ["grass", "roof"], cfg, log=lambda *a: None)
+    assert sam.calls == 25
+    segment.segment_map(folder, sam, ["grass", "water"], cfg, log=lambda *a: None)
+    assert sam.calls == 50 and sam.asked[-1] == ["water"]
+    c = segment.compare_with_osm(folder, roof, "building")
+    assert set(c) >= {"precision", "recall", "iou"} and 0 <= c["iou"] <= 1
+    with pytest.raises(ValueError, match="found anywhere"):
+        segment.sam3_prior(folder, {"none": np.zeros_like(roof)}, "car")

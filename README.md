@@ -555,6 +555,14 @@ vision model (LM Studio: `lms server start`, `lms load qwen/qwen3.5-9b`). Every 
   the map disagree on what is there (`vlm/disagreements.geojson`, to review in a GIS). On
   `philly_navy_yard` the model saw parking in 110 patches where OSM has none, and in 9 of 12 checked
   by eye it was right: lots OSM does not tag. Draw them as `label` edits.
+* `sam3`: LMPath's segmentation prior (`realmap/segment.py`). SAM 3 segments each text prompt
+  (for a car: "parking lot", "road") in windows 200 m across overlapping by half (LMPath: 0.75); a
+  pixel's score is the best instance covering it, averaged over its windows; the prompts' cell shares
+  are summed into `priors/sam3_<object>.npy`. `sam3/<prompt>.png` (1 m, georeferenced) shows each mask
+  in a GIS, and each window's answer is cached. Setup: `pip install -e ".[sam]"` (PyTorch, Transformers
+  ≥ 5; runs on the Apple GPU), request access to [`facebook/sam3`](https://huggingface.co/facebook/sam3)
+  (approved by hand), then `hf auth login` once; the first run downloads 3.4 GB. Loading refuses a
+  checkpoint whose text encoder did not load, which a checkpoint change once caused.
 * `labels`: LMPath's language-model step, which labels a target is found in (for `prior_labels`).
 * `benchmark`: the patch question on a sample of patches per model, scored against the OSM layers
   (buildings, trees, parking, water), with seconds per answer.

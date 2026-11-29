@@ -12,6 +12,7 @@ dependencies = ["numpy", "scipy"]
 [project.optional-dependencies]
 sim = ["matplotlib", "pillow", "pyyaml"]
 dev = ["pytest"]
+sam = ["torch", "transformers>=5"]  # realmap/segment.py: SAM 3 priors (map_models.py sam3)
 
 [tool.setuptools.packages.find]
 include = ["marsupial_search*"]
