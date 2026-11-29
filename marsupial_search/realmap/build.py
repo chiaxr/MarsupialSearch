@@ -286,10 +286,11 @@ def _terrain_preview(folder: Path, layers: dict, frame: LocalFrame, cell: float)
 
 
 def build_map(area_path: Path, refetch: bool = False, force: bool = False,
-              osm_doc: Optional[dict] = None) -> Path:
+              osm_doc: Optional[dict] = None, log=None) -> Path:
     """Write the map folder next to ``area_path`` (its directory). ``osm_doc``: use this Overpass JSON
     instead of the cache or a download (tests). Refuses to overwrite a ``roads.geojson`` edited since
-    the last build unless ``force``."""
+    the last build unless ``force``. ``log``: called with a line per step (progress)."""
+    log = log or (lambda _msg: None)
     folder = area_path.parent
     with open(area_path) as f:
         area = AreaConfig.from_dict(yaml.safe_load(f))
@@ -309,10 +310,13 @@ def build_map(area_path: Path, refetch: bool = False, force: bool = False,
     query = osm.overpass_query(bbox)
     if osm_doc is None:
         if raw.exists() and not refetch:
+            log(f"OSM: the cached download ({raw})")
             osm_doc = json.loads(raw.read_text())
         else:
-            osm_doc = osm.fetch(query, raw, area.overpass_url)
+            log(f"OSM: downloading {size[0]:.0f} m x {size[1]:.0f} m from the Overpass API (can take minutes)")
+            osm_doc = osm.fetch(query, raw, area.overpass_url, log=log)
     data = osm.parse(osm_doc)
+    log(f"OSM: {len(data.ways)} ways, {len(data.areas)} areas; building the layers")
 
     layers = build_layers(data, area, frame, size)
     icfg = imagery_config(area.imagery)
@@ -320,10 +324,12 @@ def build_map(area_path: Path, refetch: bool = False, force: bool = False,
     if icfg is not None:
         cache = folder / "raw" / "imagery"
         res = float(icfg["resolution_m"])
+        log(f"imagery: fetching {icfg['url']} at {res:g} m (cached in {cache})")
         rgb = fetch_imagery(icfg, frame, size, cache)
         save_georeferenced(folder, "imagery", rgb, res, size, frame)
         nir = None
         if icfg.get("nir"):
+            log("imagery: fetching the near-infrared band")
             nir = fetch_imagery(icfg, frame, size, cache, layer_key="nir")
             save_georeferenced(folder, "nir", nir, res, size, frame)
         layers["canopy_osm"] = layers["canopy"]
@@ -332,6 +338,7 @@ def build_map(area_path: Path, refetch: bool = False, force: bool = False,
             layers["canopy"] = layers["canopy_imagery"]
         elif area.canopy_source == "max":
             layers["canopy"] = np.maximum(layers["canopy_osm"], layers["canopy_imagery"])
+        log("imagery: tree cover and the obstruction raster")
         trees = tree_mask(rgb, nir, res)
         k = max(1, int(round(OBSTRUCTION_M / res)))
         r_, c_ = trees.shape[0] // k, trees.shape[1] // k

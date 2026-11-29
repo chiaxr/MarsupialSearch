@@ -64,7 +64,7 @@ def main() -> None:
     elif not area.exists() and not args.check:
         sys.exit(f"{area} not found: give --center and --size for a new area")
     if not args.check:
-        build_map(area, refetch=args.refetch, force=args.force)
+        build_map(area, refetch=args.refetch, force=args.force, log=lambda m: print(m, flush=True))
         print(f"built {folder}")
     warnings = check(folder, args.object, args.seed)
     print(f"checked: {folder / 'report.md'}, {folder / 'preview.png'}")

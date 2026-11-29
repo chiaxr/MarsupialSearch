@@ -57,7 +57,7 @@ marsupial_search/
   controllers/   portable: policies and the oracle (depend only on marsupial_search.core + numpy/scipy)
   sim/           research only: scenario generator, simulator (with what occlusion lets each sensor see, and what a
                  high UAV mistakes for the target), evaluation, real map folders (map_dir.py, geo.py)
-  realmap/       research only: build a real map folder from OpenStreetMap, and check it
+  realmap/       research only: build a real map folder from OpenStreetMap, and check it; ui/: the map builder
   viz/           research only: matplotlib plots / MP4 (ffmpeg)
 configs/         YAML experiment files (example.yaml documents the format; small_car_mismatch.yaml: a wrong road map;
                  small_car_ctp.yaml: the UGV planning round blockages not yet seen; small_car_cutoff.yaml: blockages
@@ -66,12 +66,13 @@ configs/         YAML experiment files (example.yaml documents the format; small
                  small_hiker_occluded.yaml: tree cover and street canyons hiding the target and the roads;
                  small_car_false_alarms.yaml: decoys and clutter a high UAV mistakes for the target;
                  real_example.yaml: a real map)
-maps/            real map folders (scripts/build_real_map.py)
+maps/            real map folders (scripts/build_real_map.py, or the map builder)
 scripts/
   run_mission.py one mission + plots + MP4
   compare.py     teams x map seeds x target seeds -> CSV + summary + plot
   build_real_map.py  a real map folder from OpenStreetMap (+ imagery) and its check (report.md, preview.png)
   map_models.py  local vision models on a map: rendezvous suggestions, a patch prior, labels, a benchmark
+  map_builder.py a web UI: pick an area on satellite imagery, build its map folder, edit it
 tests/
 controllers.md   how each controller works, and how to add one
 ```
@@ -457,6 +458,7 @@ seed still draws the target, the UGV's start, any synthetic map errors (§1.6) a
 ```bash
 python scripts/build_real_map.py maps/freiburg_east --center 47.99 7.88 --size 2000   # download, build, check
 python scripts/run_mission.py --config configs/real_example.yaml
+python scripts/map_builder.py     # or all of it in the browser: pick, build, edit (below)
 ```
 
 **Building** (`marsupial_search/realmap/`, standard library + numpy/scipy/Pillow/PyYAML, no GIS stack).
@@ -495,11 +497,49 @@ refuses to overwrite a `roads.geojson` edited by hand, unless `--force`):
 | `no_rendezvous` | Point / Polygon | that node / the nodes inside are not |
 | `no_target` | Polygon | the target is never there |
 | `label` | Polygon | the cells inside carry the label in its `label` property (e.g. `parking`, for a lot OSM lacks); `"remove": true` takes it away |
+| `move` | Point | the road node nearest its `from` property (`[lon, lat]`, within 10 m) moves to the point; edges it stretches past 55 m are split |
+| `remove_edge` | LineString (2 points) | the edge between the road nodes nearest its two ends (each within 10 m) is removed (and what that cuts off) |
+| `blocked` | Point / Polygon | that node (within 10 m) / the nodes inside stay on the robots' map but cannot be traversed: a blockage they find by looking (§1.6), where `remove` takes the road off the map and the ground alike |
+| `canopy` | Polygon | tree cover in the cells inside (outside towns) is its `canopy` property, 0 to 1: what hides the target and roads with `occlusion`, and without imagery the rendezvous points |
+| `obstruction` | Polygon | with imagery: the 1 m ground inside counts as obstructed (`"obstructed": true`) or open (`false`) for the rendezvous rule |
+
+`move` and `remove_edge` act on the graph built from the lines, in file order; `remove`, the rendezvous
+edits and `blocked` then act on the result (`sim/map_dir.py` has the details).
 
 `python scripts/build_real_map.py maps/<name> --check` then rewrites `report.md` and `preview.png`:
 road nodes and dead ends (at the map's edge too), what was dropped, the rendezvous points and the
 longest road distance to one, the prior mass within UGV reach, what each edit did (and which
 matched nothing), and warnings.
+
+**Map builder** (`scripts/map_builder.py`, a web UI). Everything above, in the browser, with no extra
+Python packages (a standard library server on 127.0.0.1; the page loads Leaflet and Leaflet-Geoman from
+unpkg, and the basemap tiles, so it needs the internet like the build does):
+
+```bash
+conda activate air-ground
+python scripts/map_builder.py              # opens http://127.0.0.1:8765/ (--port, --no-browser, --maps DIR)
+```
+
+* **New map**: pan and zoom over the basemap (USGS imagery, public domain, US only; Esri World Imagery,
+  worldwide, view only; or OpenStreetMap), draw a box or drop a 1–3 km one and drag it into place, name it,
+  pick an imagery source (`usgs_naip_plus` in the US, `nrw_dop` in North Rhine-Westphalia, or none) and
+  build. It writes `maps/<name>/area.yaml` (the box's centre and size, to whole cells) and runs
+  `build_real_map.py` on it as a background job, its output shown as it runs (OSM download, imagery, layers,
+  check); a 1 km area with imagery takes a few minutes, most of it the imagery.
+* **Edit**: the map is shown as a mission loads it (the road graph, rendezvous points in yellow, blocked nodes,
+  the UGV start and target for the seed), over the build's imagery, with the obstruction raster, the prior,
+  the tree cover and the OSM lines as layers. Click a node to move, remove or block it, or to make it a
+  rendezvous point or not; click an edge to remove it; *Connect* joins two nodes; draw a road, or an area to
+  remove, block, close to landing, set tree cover or obstruction in, keep the target out of, or label.
+  Edits are listed with what each did on the last load (in amber when it matched nothing). *Save & refresh*
+  writes `edits.geojson` (the previous one kept in `edits_history/`) and reloads the map, in well under a second
+  on the 2 km maps; `roads.geojson` is never touched, so a rebuild stays reproducible and keeps the edits.
+* **Check and pipeline**: the check's warnings and report for any seed, target and prior in `priors/`;
+  *Write check files* (`report.md`, `preview.png`), *Rebuild* and *Refetch OSM* as jobs. The local-model
+  steps (rendezvous and road checks, the patch prior) run as jobs too; their suggestions are drawn on the
+  map to accept or reject one by one (or all), and only accepted ones go into `edits.geojson`.
+
+The folder it writes is the same as the command line's: run it with `scenario: {base: real, map_dir: maps/<name>}`.
 
 **Imagery** (`realmap/imagery.py`, optional). With an `imagery:` section in `area.yaml` the build also
 fetches orthoimagery onto the map's frame (`imagery.jpg`, and `nir.jpg` where the source has a

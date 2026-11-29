@@ -280,6 +280,7 @@ class World:
     no_target: Optional[np.ndarray] = None  # cells the target cannot be in (water, ...): no label or prior there
     rendezvous_force: Optional[np.ndarray] = None  # (k, 2) road nodes that are rendezvous points whatever the cover
     rendezvous_ban: Optional[np.ndarray] = None  # (k, 2) road nodes that are not
+    road_blocked: Optional[np.ndarray] = None  # (k, 2) road nodes on the robots' map that cannot be traversed
     meta: dict = field(default_factory=dict)  # added to the scenario's meta
 
 
@@ -568,7 +569,8 @@ def assemble_scenario(world: World, cfg: ScenarioConfig) -> Scenario:
     # 7. the road map the robots get (its own random stream: the rest of the map is unchanged)
     full_road = road_graph
     road_graph, mismatch = _map_mismatch(full_road, cfg, np.random.default_rng([cfg.seed, 2]),
-                                         None if occlusion is None else _at(grid, occlusion.canopy, full_road.positions))
+                                         None if occlusion is None else _at(grid, occlusion.canopy, full_road.positions),
+                                         world.road_blocked)
     # what a UGV can drive without the missing roads
     reachable = road_graph.with_changes(blocked=[b for b in mismatch.blocked if b < road_graph.n_nodes])
     # The terrain as the robots know it, and the prior is built from: roads missing from the map look like vegetation.
@@ -999,7 +1001,8 @@ def _grow_mapped(road: TraversabilityGraph, n_mapped: int, rng, canopy: Optional
 
 
 def _map_mismatch(road: TraversabilityGraph, cfg: ScenarioConfig, rng,
-                  canopy: Optional[np.ndarray] = None) -> tuple[TraversabilityGraph, MapMismatch]:
+                  canopy: Optional[np.ndarray] = None,
+                  blocked_xy: Optional[np.ndarray] = None) -> tuple[TraversabilityGraph, MapMismatch]:
     """Split the true road network into the prior map the robots get and its mismatch with the world.
 
     Unmapped: whole stretches of road between junctions (or out to a dead end) are left off the
@@ -1012,8 +1015,13 @@ def _map_mismatch(road: TraversabilityGraph, cfg: ScenarioConfig, rng,
     ground stay within that share (none without it, but a dead end's last node). Mapped nodes
     keep their order; the unmapped ones get the indices after them. With ``canopy`` (per road
     node), a stretch is tried earlier the more trees cover it (weight 0.1 + its mean canopy):
-    a road under trees is harder to map from the air."""
+    a road under trees is harder to map from the air. ``blocked_xy``: road nodes (by position) that
+    are blocked whatever the draw (a real map's ``blocked`` edits); the random ones come on top."""
     n = road.n_nodes
+    fixed = np.zeros(n, dtype=bool)
+    if blocked_xy is not None and len(blocked_xy) and n:
+        d, idx = cKDTree(road.positions).query(np.asarray(blocked_xy, dtype=float).reshape(-1, 2))
+        fixed[idx[d < 1e-3]] = True
     hidden = np.zeros(n, dtype=bool)
     target = int(round(cfg.road_unmapped_fraction * n))
     if cfg.road_unmapped_mode not in ("spread", "grow"):
@@ -1039,7 +1047,7 @@ def _map_mismatch(road: TraversabilityGraph, cfg: ScenarioConfig, rng,
     mapped = np.flatnonzero(~hidden)
     n_blocked = int(round(cfg.road_blocked_fraction * len(mapped)))
     n_blocked_unmapped = int(round(cfg.road_unmapped_blocked_fraction * hidden.sum()))
-    if not hidden.any() and n_blocked == 0:
+    if not hidden.any() and n_blocked == 0 and not fixed.any():
         return road, MapMismatch()
     order = np.concatenate([mapped, np.flatnonzero(hidden)])
     index = np.empty(n, dtype=int)
@@ -1047,11 +1055,14 @@ def _map_mismatch(road: TraversabilityGraph, cfg: ScenarioConfig, rng,
     e = index[road.edges]
     prior = TraversabilityGraph(road.positions[mapped], e[(e < len(mapped)).all(axis=1)], name=road.name)
     full = TraversabilityGraph(road.positions[order], e).csr
-    open_ = np.ones(n, dtype=bool)
+    open_ = ~fixed[order]
+    n_fixed = int(fixed.sum())
     cutoff_map, cutoff_full = cfg.road_cutoff_fraction * prior.n_nodes, cfg.road_cutoff_fraction * n
     for b in rng.permutation(prior.n_nodes) if n_blocked else []:
-        if open_.sum() <= n - n_blocked:
+        if open_.sum() <= n - n_fixed - n_blocked:
             break
+        if not open_[b]:
+            continue  # blocked already
         open_[b] = False
         m = open_[:prior.n_nodes]
         if _cut_off(prior.csr[m][:, m]) > cutoff_map or _cut_off(full[open_][:, open_]) > cutoff_full:
@@ -1060,6 +1071,8 @@ def _map_mismatch(road: TraversabilityGraph, cfg: ScenarioConfig, rng,
     for b in rng.permutation(np.arange(prior.n_nodes, n)) if n_blocked_unmapped else []:
         if (~open_).sum() >= n_mapped_blocked + n_blocked_unmapped:
             break
+        if not open_[b]:
+            continue
         open_[b] = False
         if _cut_off(full[open_][:, open_]) > cutoff_full:
             open_[b] = True  # it would cut off too much of the road network

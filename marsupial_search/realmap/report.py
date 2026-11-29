@@ -53,7 +53,11 @@ def map_report(scenario: Scenario) -> tuple[str, list[str]]:
               f"{stats.get('road_nodes_dropped', 0)} nodes dropped as not joined to the largest part"
               + (f"; {stats['road_nodes_removed']} removed by edits" if stats.get("road_nodes_removed") else ""),
               f"- {int((deg == 1).sum())} dead ends ({int(((deg == 1) & border).sum())} of them at the map's edge, "
-              "where a road leaves the map)", ""]
+              "where a road leaves the map)"]
+    if m.get("road_blocked_nodes"):
+        lines += [f"- {m['road_blocked_nodes']} nodes blocked: on the robots' map but impassable, found by looking "
+                  "(`blocked` edits, and any synthetic ones)"]
+    lines += [""]
     folder = Path(m["map_dir"]) if "map_dir" in m else None
     if folder is not None:
         kinds = collections.Counter((f.get("properties") or {}).get("highway", "?")

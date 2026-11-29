@@ -17,6 +17,9 @@ sam = ["torch", "transformers>=5"]  # realmap/segment.py: SAM 3 priors (map_mode
 [tool.setuptools.packages.find]
 include = ["marsupial_search*"]
 
+[tool.setuptools.package-data]
+"marsupial_search.realmap.ui" = ["static/*"]
+
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 pythonpath = ["tests"]

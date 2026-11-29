@@ -1,0 +1,122 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Map builder · MarsupialSearch</title>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" crossorigin="">
+<link rel="stylesheet" href="https://unpkg.com/@geoman-io/leaflet-geoman-free@2.17.0/dist/leaflet-geoman.css" crossorigin="">
+<link rel="stylesheet" href="/static/app.css">
+</head>
+<body>
+<aside id="side">
+  <header>
+    <h1>Map builder</h1>
+    <select id="mapSelect" title="Map folder"></select>
+  </header>
+
+  <!-- ============================================================ new map -->
+  <section id="createPanel" hidden>
+    <h2>New map</h2>
+    <p class="hint">Pan and zoom to the place, then draw the area, or drop a box at the view's centre and drag
+      it into place. The build downloads OpenStreetMap for it, and orthoimagery if you pick a source.</p>
+    <div class="row">
+      <button id="drawBox">Draw box</button>
+      <button id="dropBox">Box here</button>
+      <select id="dropSize" title="Size of the dropped box">
+        <option value="1000">1 km</option><option value="2000" selected>2 km</option><option value="3000">3 km</option>
+      </select>
+    </div>
+    <div class="row">
+      <input id="gotoInput" placeholder="lat, lon (e.g. 39.95, -75.16)">
+      <button id="gotoBtn">Go</button>
+    </div>
+    <p id="boxSize" class="readout">No area yet.</p>
+    <label>Name <input id="newName" placeholder="e.g. philly_fairmount" pattern="[A-Za-z0-9][A-Za-z0-9_\-]*"></label>
+    <label>Cell size
+      <select id="newCell"><option>10</option><option selected>25</option><option>50</option></select> m
+    </label>
+    <label>Imagery <select id="newImagery"></select></label>
+    <p class="hint" id="imageryHint"></p>
+    <div id="imageryOpts">
+      <label>Tree cover from
+        <select id="newCanopy"><option value="max" selected>max of OSM and imagery</option>
+          <option value="imagery">imagery</option><option value="osm">OSM tags</option></select>
+      </label>
+      <label class="check"><input type="checkbox" id="newInTowns"> UAVs may land on town streets</label>
+    </div>
+    <button id="buildBtn" class="primary" disabled>Build map</button>
+  </section>
+
+  <!-- ============================================================ edit -->
+  <section id="editPanel" hidden>
+    <div id="summary" class="readout"></div>
+    <div class="usage">Use it: <code id="usage"></code></div>
+
+    <h2>Edit</h2>
+    <div id="tools" class="tools"></div>
+    <div id="toolOpts" class="row"></div>
+    <p id="toolHint" class="hint"></p>
+    <div class="row">
+      <button id="undoBtn" title="Undo (Ctrl-Z)">Undo</button>
+      <button id="discardBtn">Discard</button>
+      <button id="saveBtn" class="primary" title="Save edits.geojson and reload the map (Ctrl-S)">Save &amp; refresh</button>
+    </div>
+    <p id="dirty" class="readout"></p>
+    <details open>
+      <summary>Edits (<span id="nEdits">0</span>)</summary>
+      <ul id="editList" class="list"></ul>
+    </details>
+
+    <h2>Check</h2>
+    <div class="row">
+      <label>Seed <input id="seed" type="number" value="0" min="0" style="width:4em"></label>
+      <label>Target <select id="object"><option>car</option><option>hiker</option><option>building</option></select></label>
+      <label>Prior <select id="prior"><option value="">semantic</option></select></label>
+      <button id="refreshBtn" title="Reload the map as a mission sees it">Refresh</button>
+    </div>
+    <ul id="warnings" class="list warn"></ul>
+    <details><summary>Report</summary><pre id="report"></pre></details>
+
+    <h2>Pipeline</h2>
+    <div class="row">
+      <button id="checkBtn" title="Write report.md and preview.png into the folder">Write check files</button>
+      <button id="rebuildBtn" title="Build again from area.yaml and the cached download (edits are kept)">Rebuild</button>
+      <button id="refetchBtn" title="Download OSM again, then build">Refetch OSM</button>
+    </div>
+    <details>
+      <summary>Local models (suggestions: <span id="nSugg">0</span>)</summary>
+      <p class="hint">Needs an OpenAI-compatible server with a vision model (LM Studio). Suggestions are not
+        applied until you accept them. The README (1.7) has how far to trust them.</p>
+      <label>Server <input id="vlmUrl"></label>
+      <label>Model <input id="vlmModel"></label>
+      <div class="row">
+        <button data-task="rendezvous">Rendezvous check</button>
+        <button data-task="roads">Road check</button>
+        <button data-task="prior">Patch prior</button>
+      </div>
+      <div class="row">
+        <button id="acceptAll">Accept all</button>
+        <button id="rejectAll">Reject all</button>
+      </div>
+    </details>
+  </section>
+
+  <!-- ============================================================ jobs -->
+  <section id="jobPanel" hidden>
+    <h2>Job <span id="jobTitle"></span></h2>
+    <pre id="jobLog"></pre>
+    <div class="row"><span id="jobStatus" class="readout"></span><button id="jobCancel">Cancel</button>
+      <button id="jobClose">Close</button></div>
+  </section>
+
+  <footer id="legend"></footer>
+</aside>
+<main id="map"></main>
+<div id="toast" hidden></div>
+
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin=""></script>
+<script src="https://unpkg.com/@geoman-io/leaflet-geoman-free@2.17.0/dist/leaflet-geoman.js" crossorigin=""></script>
+<script src="/static/app.js"></script>
+</body>
+</html>
