@@ -1,0 +1,22 @@
+# A car in Philadelphia's Navy Yard and stadium lots (2 km x 2 km, OSM + USGS NAIP imagery).
+#   python scripts/build_real_map.py maps/philly_navy_yard          # (re)build from the cached downloads
+#   python scripts/compare.py --config configs/real_philly_navy_yard_vlm.yaml
+# configs/real_philly_navy_yard.yaml with a local vision model's prior instead of the exact OSM labels
+# (scripts/map_models.py prior maps/philly_navy_yard --object car): same seeds, starts and targets.
+teams:
+  - {ugv0: ugv_timed_route, uav0: uav_greedy_tour, uav1: uav_greedy_tour}
+out: outputs/real_philly_navy_yard_vlm
+scenario:
+  base: real
+  map_dir: maps/philly_navy_yard
+  target_object: car
+  prior_labels: [road, urban, parking]
+  prior_model: map
+  map_prior: vlm_car               # priors/vlm_car.npy: qwen3.5-9b, per 100 m patch
+mission:
+  seed: 0
+  animate: false
+compare:
+  maps: [0, 1, 2, 3, 4, 5, 6, 7]  # seeds of the one map: targets and starts
+  targets: 2
+  workers: 4

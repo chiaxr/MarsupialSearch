@@ -62,9 +62,12 @@ def map_report(scenario: Scenario) -> tuple[str, list[str]]:
                   ", ".join(f"{k} {v}" for k, v in kinds.most_common()), ""]
     n_rv = int(road.rendezvous.sum())
     finite = gaps[np.isfinite(gaps)]
+    rule = (f"from the imagery: no more than {landing['max_obstructed']:.0%} tree crowns or buildings within "
+            f"{landing['radius_m']:g} m" + ("" if landing.get("in_towns") else ", not in towns")) \
+        if (landing := m.get("map_landing")) else \
+        (f"open ground: no tree cover over {cfg.rendezvous_max_canopy:g} or town within {cfg.rendezvous_clearance_m:g} m")
     lines += ["## Rendezvous points", "",
-              f"- {n_rv} of the road nodes (open ground: no tree cover over {cfg.rendezvous_max_canopy:g} "
-              f"or town within {cfg.rendezvous_clearance_m:g} m)",
+              f"- {n_rv} of the road nodes ({rule})",
               f"- road distance from a node outside towns to the nearest one: median "
               f"{np.median(finite) if len(finite) else float('nan'):.0f} m, longest "
               f"{gaps.max() if len(gaps) else 0:.0f} m; {int((gaps > half).sum())} nodes over {half:.0f} m, "
@@ -87,6 +90,16 @@ def map_report(scenario: Scenario) -> tuple[str, list[str]]:
     if m["confirmable_prior_mass"] < 0.5:
         warn.append(f"only {m['confirmable_prior_mass']:.0%} of the prior is within UGV reach: much of the search "
                     "is where the UGV cannot confirm a sighting")
+    if folder is not None and (folder / "layers.npz").exists():
+        with np.load(folder / "layers.npz") as z:
+            if "canopy_imagery" in z.files:
+                im, osm_c, forest = z["canopy_imagery"], z["canopy_osm"], z["label_forest"]
+                veg = z["terrain_base"] != int(Terrain.URBAN)
+                lines += ["## Tree cover: imagery and OSM", "",
+                          f"- in OSM forest: imagery {im[forest].mean():.2f}, OSM {osm_c[forest].mean():.2f}; "
+                          f"elsewhere outside towns: imagery {im[veg & ~forest].mean():.2f}, "
+                          f"OSM {osm_c[veg & ~forest].mean():.2f}",
+                          f"- in use: {(yaml_canopy_source(folder))}", ""]
     edits = m.get("map_edits", [])
     lines += ["## Edits (edits.geojson)", ""] + ([f"- {e}" for e in edits] or ["- none"]) + [""]
     warn += [e for e in edits if "ignored" in e]
@@ -95,3 +108,10 @@ def map_report(scenario: Scenario) -> tuple[str, list[str]]:
                     "check for roads joined only outside the map, or missing junction vertices")
     lines += ["## Warnings", ""] + ([f"- {w}" for w in warn] or ["- none"]) + [""]
     return "\n".join(lines), warn
+
+
+def yaml_canopy_source(folder: Path) -> str:
+    import yaml
+
+    with open(folder / "map.yaml") as f:
+        return ((yaml.safe_load(f) or {}).get("imagery") or {}).get("canopy_source", "osm")

@@ -195,6 +195,7 @@ out: outputs/example       # output folder (default: outputs/ for run_mission.py
 scenario:
   base: large              # large: 5 km x 5 km, 3 towns | small: 1.5 km x 1.5 km, 1 town | real: a real map (map_dir)
   map_dir: null            # a real map folder (scripts/build_real_map.py; README §1.7): sets size_m and cell_m (null: a generated map)
+  map_prior: null          # with prior_model: map, priors/<this>.npy in the map folder (null: prior.npy)
   name: large              # map name in output files (the base sets it)
   size_m: [5000.0, 5000.0] # map width and height
   cell_m: 25.0             # grid cell size (belief map, terrain)

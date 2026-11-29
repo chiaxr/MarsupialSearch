@@ -1,0 +1,42 @@
+format: 1
+name: philly_wissahickon
+projection:
+  lat_0: 40.035
+  lon_0: -75.207
+  false_easting: 1000.0
+  false_northing: 1000.0
+  scale: 1.0
+proj4: +proj=tmerc +lat_0=40.035 +lon_0=-75.207 +k=1.0 +x_0=1000.0 +y_0=1000.0 +ellps=WGS84
+  +units=m +no_defs
+cell_m: 25.0
+shape:
+- 80
+- 80
+size_m:
+- 2000.0
+- 2000.0
+bbox_lonlat:
+- -75.21871796974648
+- 40.02599325634749
+- -75.19528203025351
+- 40.044005544904124
+road_options: {}
+roads_sha256: b95f0597e4782dbc865fd88f9480a38a56710f3dfdfe0b120a381a16c20d37f6
+built:
+  date: '2026-11-29T21:48:36+00:00'
+  osm_timestamp: '2026-11-29T21:28:36Z'
+  overpass_url: https://overpass-api.de/api/interpreter
+  attribution: Map data (c) OpenStreetMap contributors, ODbL 1.0 (openstreetmap.org/copyright)
+  road_lines: 659
+  osm_areas: 4206
+imagery:
+  source: https://imagery.nationalmap.gov/arcgis/rest/services/USGSNAIPPlus/ImageServer
+  resolution_m: 0.5
+  nir: true
+  obstruction_m: 1.0
+  landing:
+    radius_m: 8.0
+    max_obstructed: 0.05
+    in_towns: false
+  attribution: 'USGS, USDA: The National Map, NAIP Plus orthoimagery (public domain)'
+  canopy_source: max

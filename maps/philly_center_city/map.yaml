@@ -1,0 +1,42 @@
+format: 1
+name: philly_center_city
+projection:
+  lat_0: 39.952
+  lon_0: -75.165
+  false_easting: 1000.0
+  false_northing: 1000.0
+  scale: 1.0
+proj4: +proj=tmerc +lat_0=39.952 +lon_0=-75.165 +k=1.0 +x_0=1000.0 +y_0=1000.0 +ellps=WGS84
+  +units=m +no_defs
+cell_m: 25.0
+shape:
+- 80
+- 80
+size_m:
+- 2000.0
+- 2000.0
+bbox_lonlat:
+- -75.17670378954514
+- 39.94299312870875
+- -75.15329621045487
+- 39.96100567600748
+road_options: {}
+roads_sha256: dd7ab434cf91256cad66c74aee3afb97f92754d58fe5f45c6970d727c1042d87
+built:
+  date: '2026-11-29T21:48:51+00:00'
+  osm_timestamp: '2026-11-29T21:38:51Z'
+  overpass_url: https://overpass-api.de/api/interpreter
+  attribution: Map data (c) OpenStreetMap contributors, ODbL 1.0 (openstreetmap.org/copyright)
+  road_lines: 1402
+  osm_areas: 7358
+imagery:
+  source: https://imagery.nationalmap.gov/arcgis/rest/services/USGSNAIPPlus/ImageServer
+  resolution_m: 0.5
+  nir: true
+  obstruction_m: 1.0
+  landing:
+    radius_m: 8.0
+    max_obstructed: 0.05
+    in_towns: false
+  attribution: 'USGS, USDA: The National Map, NAIP Plus orthoimagery (public domain)'
+  canopy_source: max

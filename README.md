@@ -70,7 +70,8 @@ maps/            real map folders (scripts/build_real_map.py)
 scripts/
   run_mission.py one mission + plots + MP4
   compare.py     teams x map seeds x target seeds -> CSV + summary + plot
-  build_real_map.py  a real map folder from OpenStreetMap + its check (report.md, preview.png)
+  build_real_map.py  a real map folder from OpenStreetMap (+ imagery) and its check (report.md, preview.png)
+  map_models.py  local vision models on a map: rendezvous suggestions, a patch prior, labels, a benchmark
 tests/
 controllers.md   how each controller works, and how to add one
 ```
@@ -499,12 +500,90 @@ road nodes and dead ends (at the map's edge too), what was dropped, the rendezvo
 longest road distance to one, the prior mass within UGV reach, what each edit did (and which
 matched nothing), and warnings.
 
+**Imagery** (`realmap/imagery.py`, optional). With an `imagery:` section in `area.yaml` the build also
+fetches orthoimagery onto the map's frame (`imagery.jpg`, and `nir.jpg` where the source has a
+near-infrared band; each with a world file and `.prj`, so QGIS shows it under the roads and edits).
+Requests are cached in `raw/imagery/`. Open-data presets only, as commercial basemaps restrict caching
+and use as model input:
+
+| preset | where | resolution | bands | licence |
+|---|---|---|---|---|
+| `usgs_naip_plus` | United States (USGS The National Map: NAIP + city orthoimagery) | 0.15–1 m (Philadelphia about 0.3 m) | R, G, B, NIR | public domain |
+| `nrw_dop` | North Rhine-Westphalia, Germany | 0.1–0.2 m | RGB, colour infrared | dl-de/zero-2-0 |
+
+Other sources: `type: wms | arcgis | xyz` with a `url` (`imagery.py` documents the keys).
+`canopy_source: imagery` (or `max`, with OSM) takes the tree cover from the image instead of the OSM
+tree tags (`realmap/canopy.py`: NDVI, or excess green without NIR, then texture to tell crowns from
+lawns). Both are kept in `layers.npz` (`canopy_osm`, `canopy_imagery`). On `maps/philly_wissahickon`
+the two agree in OSM's forest (0.72 each), but outside it the imagery finds 0.58 where OSM has 0.04:
+OSM tags woods, not yard and street trees. Texture tells crowns from lawns only so far (OSM parks
+and fields: 0.39, many of them wooded).
+
+**Rendezvous points from the imagery.** With imagery the build also writes `obstruction.png` (1 m:
+tree crowns from the imagery, building footprints from OSM), and a road node is a rendezvous point
+when at most 5 % of the ground within 8 m of it is obstructed (`landing` in `area.yaml`; not in towns
+unless `in_towns: true`). This replaces the generator's cell rule (no 25 m cell within 25 m over 10 %
+tree cover), which suits its smooth synthetic canopy but on real imagery rules out nearly every
+street with trees along it (0 rendezvous points on `philly_wissahickon`, against 13 with the new rule,
+all on open road or parking when checked by eye). Edits still win.
+
+**Local models** (`realmap/vlm.py`, `scripts/map_models.py`), over any OpenAI-compatible server with a
+vision model (LM Studio: `lms server start`, `lms load qwen/qwen3.5-9b`). Every answer is cached in
+`vlm/` by model, prompt version and place.
+
+* `rendezvous`: per road node outside towns (100 m apart), a crop with the 25 m clearance circle drawn
+  on: could a UAV land here? Where the answer and the map's rule disagree it writes
+  **suggestions** (`suggestions.geojson`, `rendezvous` / `no_rendezvous` edits; every answer in
+  `vlm/rendezvous.geojson`). Review them in QGIS; `accept` moves them into `edits.geojson`.
+  Nothing changes the map before that. **The small models are not reliable at this**: on
+  `philly_wissahickon` qwen3.5-9b called nodes under full canopy open, and asked for the share of the
+  circle under crowns it answered under 10 % for 43 of 58 nodes where the imagery finds 2
+  (correlation 0.56; qwen3.5-4b: none). Prefer the obstruction rule above; treat these as a second opinion.
+* `prior`: per 100 m patch, how likely the target is there (none / low / medium / high, weighted
+  0 / 0.1 / 0.4 / 1) and what is visible: `priors/vlm_<object>.npy`. Run with
+  `prior_model: map, map_prior: vlm_car`; the target is still drawn from the OSM labels.
+* `labels`: LMPath's language-model step, which labels a target is found in (for `prior_labels`).
+* `benchmark`: the patch question on a sample of patches per model, scored against the OSM layers
+  (buildings, trees, parking, water), with seconds per answer.
+* `import-prior`: a prior made elsewhere (an LMPath / SAM 3 heatmap with a world file, in the map frame
+  or lon/lat, or a `.npy` on the grid) into `priors/<name>.npy`.
+
+Which model: on this machine (Apple M5, 32 GB), the patch benchmark on `philly_wissahickon` (120 patches):
+
+| model | s / answer | buildings F1 | trees F1 | parking F1 | water F1 |
+|---|---|---|---|---|---|
+| qwen3.5-4b (MLX 4-bit) | 1.0 | 0.94 | 0.96 | 0.39 | 0.26 |
+| qwen3.5-9b (MLX 4-bit) | 1.7 | 0.95 | 0.96 | 0.37 | 0.45 |
+
+Parking scores mostly measure OSM: many patches the models call parking hold small lots OSM does not
+tag (or covers under the label's 30 % of a cell), the rest driveways. Water had 6 positives. The 9B is
+the default; larger models that fit 32 GB (e.g. Qwen3.5-35B-A3B, about 20 GB at 4 bits; Gemma 4
+26B-A4B, about 15 GB) are untested here: run `benchmark` with them before trusting their answers.
+
+Does the model prior help? On `philly_navy_yard` (2 × 2 km, NAIP), the default team looking for a car,
+8 seeds × 2 targets, all found (`configs/real_philly_navy_yard*.yaml`). The UGV start and targets are
+the same in all three runs, since `prior_segmentation_error: 0` keeps the random stream the same:
+
+| prior | mass on the target's cells | effective cells (of 6400) | expected time to find [min] |
+|---|---|---|---|
+| OSM labels, exact (`road, urban, parking`) | 1.00 | 4667 | 34.6 ± 1.4 |
+| uniform (`priors/uniform.npy`) | 0.86 | 5783 | 38.3 ± 1.2 |
+| qwen3.5-9b, per 100 m patch (`priors/vlm_car.npy`) | 0.90 | 5139 | 43.1 ± 2.6 |
+
+The model's prior is the slowest of the three, even though it puts more mass on the target's cells
+than uniform does. The target is drawn uniformly over the OSM label cells, which cover 80 % of this
+area. The model piles weight on parking lots and wide roads, so it is overconfident inside that
+spread, and wrong-but-sharp costs more than vague. This test favours the label prior by
+construction, since that prior is the target's own distribution; it says nothing about a real car,
+which is more likely in a parking lot. A fair test of a model prior needs targets drawn from
+something other than the labels it is compared with.
+
 **What differs from a generated map.**
 
 * **No trees are cleared for rendezvous points** (`base: real` sets `rendezvous_guaranteed_spacing_m: 0`):
   a forested area may have few, and with `rendezvous_points_only` UAVs can run flat between them.
   The check warns over 1 km; add `rendezvous` edits where imagery shows open ground (or allow
-  docking anywhere).
+  docking anywhere). With imagery they come from `obstruction.png` (above).
 * **The prior's truth is OSM.** With the default `semantic` prior the label masks come from OSM,
   degraded by the synthetic segmentation error as before, and the target is drawn from the
   undegraded masks. `prior_model: map` uses the folder's `prior.npy` instead (LMPath / SAM 3,

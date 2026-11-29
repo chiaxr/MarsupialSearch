@@ -17,6 +17,9 @@
     water: [natural=water, waterway=riverbank, landuse=reservoir, landuse=basin]
     water_fraction: 0.5           # share of a cell water must cover for the target never to be there
     overpass_url: https://overpass-api.de/api/interpreter
+    imagery: {preset: usgs_naip_plus}   # orthoimagery (imagery.py): imagery.jpg / nir.jpg in the folder
+    canopy_source: osm            # osm | imagery | max: where the tree cover comes from (canopy.py)
+    landing: {radius_m: 8, max_obstructed: 0.05, in_towns: false}   # with imagery: rendezvous points (below)
 
 How each layer is made, per cell (25 m by default), from polygons drawn at a tenth of a cell:
 
@@ -28,6 +31,12 @@ How each layer is made, per cell (25 m by default), from polygons drawn at a ten
   ``street_width_m``, clipped to [0.25, 4].
 * ``no_target``: water over ``water_fraction`` of the cell.
 * ``label_<name>``: the label's tags cover ``label_fraction`` of the cell.
+
+With imagery, ``obstruction.png`` (1 m; with a world file) marks tree crowns (``canopy.tree_mask``) and
+OSM building footprints. On load it replaces the generator's cell rule for rendezvous points (no cell
+within 25 m over 10 % tree cover, which suits its smooth synthetic canopy but rules out nearly every real
+street with trees along it): a road node is one when at most ``landing.max_obstructed`` of the ground
+within ``landing.radius_m`` is obstructed. Edits still win.
 """
 
 from __future__ import annotations
@@ -48,6 +57,8 @@ from marsupial_search.sim.geo import LocalFrame
 from marsupial_search.sim.map_dir import MAP_FORMAT, file_sha256, write_geojson
 
 from . import osm
+from .canopy import canopy_from_imagery, tree_mask
+from .imagery import fetch_imagery, imagery_config, save_georeferenced
 
 DEFAULT_UGV_HIGHWAYS = (
     "motorway", "motorway_link", "trunk", "trunk_link", "primary", "primary_link", "secondary", "secondary_link",
@@ -67,6 +78,7 @@ LABEL_TAGS = {
                  "landuse=vineyard"),
     "forest": ("natural=wood", "landuse=forest"),
 }
+OBSTRUCTION_M = 1.0  # obstruction.png's pixel size
 WATER = ("natural=water", "waterway=riverbank", "landuse=reservoir", "landuse=basin", "water=*")
 
 
@@ -91,6 +103,12 @@ class AreaConfig:
     water_fraction: float = 0.5
     road_options: dict = dataclasses.field(default_factory=dict)  # map_dir.RoadOptions overrides
     overpass_url: str = osm.OVERPASS_URL
+    imagery: Optional[dict] = None  # imagery.imagery_config: a preset name and/or its keys
+    canopy_source: str = "osm"  # osm | imagery | max
+    # with imagery: a road node is a rendezvous point when tree crowns and buildings cover at most max_obstructed
+    # of the ground within radius_m of it (obstruction.png, 1 m); in_towns: false keeps them out of towns
+    landing: dict = dataclasses.field(default_factory=lambda: {"radius_m": 8.0, "max_obstructed": 0.05,
+                                                               "in_towns": False})
 
     @classmethod
     def from_dict(cls, doc: dict) -> "AreaConfig":
@@ -105,6 +123,10 @@ class AreaConfig:
             out[k] = {**cur, **v} if isinstance(cur, dict) and isinstance(v, dict) else \
                 tuple(v) if isinstance(v, list) else v
         cfg = cls(**out)
+        if cfg.canopy_source not in ("osm", "imagery", "max"):
+            raise ValueError(f"area.yaml: canopy_source {cfg.canopy_source!r}; choose osm, imagery or max")
+        if cfg.canopy_source != "osm" and not cfg.imagery:
+            raise ValueError("area.yaml: canopy_source from imagery needs an imagery section")
         if (cfg.center is None or cfg.size_m is None) and cfg.bbox is None:
             raise ValueError("area.yaml: give center and size_m, or bbox")
         return cfg
@@ -222,6 +244,17 @@ def build_layers(data: osm.OsmData, area: AreaConfig, frame: LocalFrame, size: t
     return layers
 
 
+def building_mask(data: osm.OsmData, frame: LocalFrame, size: tuple[float, float], res: float) -> np.ndarray:
+    """OSM building footprints at ``res`` (rows top-down, as images are)."""
+    rows, cols = int(round(size[1] / res)), int(round(size[0] / res))
+    ras = _Raster((rows, cols), res, 1)
+    img, d = ras.new("L")
+    for a in data.areas:
+        if "building" in a.tags:
+            ras.draw(d, [[frame.forward_xy(r) for r in poly] for poly in a.polygons], 255)
+    return np.asarray(img) > 0
+
+
 def _road_features(data: osm.OsmData, area: AreaConfig) -> list[dict]:
     feats = []
     for w in data.ways:
@@ -282,6 +315,35 @@ def build_map(area_path: Path, refetch: bool = False, force: bool = False,
     data = osm.parse(osm_doc)
 
     layers = build_layers(data, area, frame, size)
+    icfg = imagery_config(area.imagery)
+    imagery_doc = None
+    if icfg is not None:
+        cache = folder / "raw" / "imagery"
+        res = float(icfg["resolution_m"])
+        rgb = fetch_imagery(icfg, frame, size, cache)
+        save_georeferenced(folder, "imagery", rgb, res, size, frame)
+        nir = None
+        if icfg.get("nir"):
+            nir = fetch_imagery(icfg, frame, size, cache, layer_key="nir")
+            save_georeferenced(folder, "nir", nir, res, size, frame)
+        layers["canopy_osm"] = layers["canopy"]
+        layers["canopy_imagery"] = canopy_from_imagery(rgb, nir, res, area.cell_m).astype(np.float32)
+        if area.canopy_source == "imagery":
+            layers["canopy"] = layers["canopy_imagery"]
+        elif area.canopy_source == "max":
+            layers["canopy"] = np.maximum(layers["canopy_osm"], layers["canopy_imagery"])
+        trees = tree_mask(rgb, nir, res)
+        k = max(1, int(round(OBSTRUCTION_M / res)))
+        r_, c_ = trees.shape[0] // k, trees.shape[1] // k
+        trees = trees[:r_ * k, :c_ * k].reshape(r_, k, c_, k).mean(axis=(1, 3)) > 0.25
+        blocked = trees | building_mask(data, frame, size, OBSTRUCTION_M)[:r_, :c_]
+        Image.fromarray((blocked * 255).astype(np.uint8)).save(folder / "obstruction.png")
+        (folder / "obstruction.pgw").write_text(
+            f"{OBSTRUCTION_M}\n0\n0\n{-OBSTRUCTION_M}\n{OBSTRUCTION_M / 2}\n{size[1] - OBSTRUCTION_M / 2}\n")
+        (folder / "obstruction.prj").write_text(frame.wkt())
+        imagery_doc = {"source": icfg["url"], "resolution_m": res, "nir": bool(icfg.get("nir")),
+                       "obstruction_m": OBSTRUCTION_M, "landing": dict(area.landing),
+                       "attribution": icfg.get("attribution", ""), "canopy_source": area.canopy_source}
     np.savez_compressed(folder / "layers.npz", **layers)
     roads = _road_features(data, area)
     if not roads:
@@ -314,6 +376,8 @@ def build_map(area_path: Path, refetch: bool = False, force: bool = False,
             "osm_areas": len(data.areas),
         },
     }
+    if imagery_doc is not None:
+        doc["imagery"] = imagery_doc
     with open(map_path, "w") as f:
         yaml.safe_dump(doc, f, sort_keys=False)
     return folder

@@ -6,3 +6,5 @@ __pycache__/
 outputs/
 maps/*/raw/
 maps/*/preview.png
+maps/*/imagery.*
+maps/*/nir.*

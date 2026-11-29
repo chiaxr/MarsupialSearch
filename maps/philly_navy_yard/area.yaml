@@ -1,0 +1,7 @@
+name: philly_navy_yard
+
+size_m: [2000, 2000]
+cell_m: 25
+imagery: {preset: usgs_naip_plus}
+canopy_source: max
+center: [39.900, -75.172]

@@ -255,6 +255,7 @@ class ScenarioConfig:
     # A real map: the folder that ``scripts/build_real_map.py`` wrote (None: a synthetic map). It sets the map's
     # size and cell size; the seed still draws the map errors, the fleet's start, false alarms and the target.
     map_dir: Optional[str] = None
+    map_prior: Optional[str] = None  # with prior_model "map": priors/<this>.npy in the map folder (None: prior.npy)
 
 
 # Stand-in for LMPath's language-model step: the context labels each object is found in.

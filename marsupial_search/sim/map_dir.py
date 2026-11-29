@@ -11,6 +11,11 @@ this module only reads it, with numpy, scipy and PyYAML::
       roads.geojson    the roads the UGV can drive, as lines in longitude and latitude (generated)
       edits.geojson    your changes, applied on load (never overwritten by a rebuild)
       prior.npy        optional: a prior made elsewhere (``prior_model: map``)
+      priors/<name>.npy  more of them (``prior_model: map, map_prior: <name>``): vlm_<object>, imported ones
+      imagery.jpg      optional orthoimagery in the local frame (+ .jgw, .prj; nir.jpg: colour infrared)
+      obstruction.png  with imagery: tree crowns and buildings at 1 m; the rendezvous points come from it
+                       (no more than ``landing.max_obstructed`` of the ground within ``landing.radius_m``)
+      suggestions.geojson  edits a model suggests (scripts/map_models.py), for review: not applied
       raw/             the OSM download, cached
 
 Roads are lines, not nodes: the road graph is rebuilt on every load. Lines join only where they
@@ -360,6 +365,32 @@ def cells_in_polygons(grid: GridSpec, polygons: list[list[np.ndarray]]) -> np.nd
     return out.reshape(grid.shape)
 
 
+def landing_open(folder: Path, doc: dict, xy: np.ndarray, landing: dict, terrain_base: np.ndarray,
+                 grid: GridSpec) -> np.ndarray:
+    """Per point: at most ``max_obstructed`` of the ground within ``radius_m`` is tree crown or building
+    (``obstruction.png``), and (unless ``in_towns``) not in a town cell."""
+    from PIL import Image
+
+    obs = np.asarray(Image.open(folder / "obstruction.png")) > 127  # rows top-down
+    res = float((doc.get("imagery") or {}).get("obstruction_m", 1.0))
+    H = obs.shape[0] * res
+    rad = float(landing.get("radius_m", 8.0))
+    k = int(np.ceil(rad / res))
+    dy, dx = np.mgrid[-k:k + 1, -k:k + 1]
+    disk = (dx * res) ** 2 + (dy * res) ** 2 <= rad ** 2
+    pad = np.pad(obs, k, constant_values=True)  # past the map's edge counts as obstructed
+    out = np.zeros(len(xy), dtype=bool)
+    for i, (x, y) in enumerate(xy):
+        c, r = int(x / res) + k, int((H - y) / res) + k
+        win = pad[r - k:r + k + 1, c - k:c + k + 1]
+        out[i] = win.shape == disk.shape and win[disk].mean() <= float(landing.get("max_obstructed", 0.05))
+    if not landing.get("in_towns", False):
+        rr = np.clip((xy[:, 1] / grid.resolution).astype(int), 0, grid.rows - 1)
+        cc = np.clip((xy[:, 0] / grid.resolution).astype(int), 0, grid.cols - 1)
+        out &= terrain_base[rr, cc] != int(Terrain.URBAN)
+    return out
+
+
 # ------------------------------------------------------------------ load
 
 
@@ -424,6 +455,13 @@ def load_world(cfg):
         road = TraversabilityGraph(P, E, name="road")
 
     force, ban = [], []
+    landing = (doc.get("imagery") or {}).get("landing")
+    if landing and (folder / "obstruction.png").exists():
+        open_ = landing_open(folder, doc, road.positions, landing, layers["terrain_base"], grid)
+        force.extend(road.positions[open_])
+        ban.extend(road.positions[~open_])
+        stats["rendezvous_from_imagery"] = int(open_.sum())
+    n_imagery = (len(force), len(ban))
     for kind, dest in (("rendezvous", force), ("no_rendezvous", ban)):
         for f in by_kind[kind]:
             g = f["geometry"]
@@ -443,6 +481,19 @@ def load_world(cfg):
                 dest.extend(road.positions[inside])
                 edit_log.append(f"edit {f['_i']}: {kind}: {int(inside.sum())} road node(s) inside")
 
+    if n_imagery != (0, 0):
+        f_img, b_img = np.array(force[:n_imagery[0]]).reshape(-1, 2), np.array(ban[:n_imagery[1]]).reshape(-1, 2)
+        f_ed, b_ed = np.array(force[n_imagery[0]:]).reshape(-1, 2), np.array(ban[n_imagery[1]:]).reshape(-1, 2)
+        named = np.concatenate([f_ed, b_ed])
+
+        def drop(a):
+            if not len(named) or not len(a):
+                return a
+            d, _ = cKDTree(named).query(a)
+            return a[d > 1e-6]
+
+        force = list(drop(f_img)) + list(f_ed)
+        ban = list(drop(b_img)) + list(b_ed)
     no_target = layers.get("no_target", np.zeros(grid.shape, dtype=bool)).astype(bool)
     for f in by_kind["no_target"]:
         polys = _polygons(f["geometry"], frame)
@@ -458,21 +509,35 @@ def load_world(cfg):
     veg, urban = terrain == int(Terrain.VEGETATION), terrain == int(Terrain.URBAN)
     canopy = np.where(veg, np.clip(layers.get("canopy", np.zeros(grid.shape)), 0.0, 1.0), 0.0)
     on_road = terrain == int(Terrain.ROAD)
+    source = (doc.get("imagery") or {}).get("canopy_source", "osm")
     if on_road.any():
-        canopy[on_road] = cfg.road_canopy * gen._trees_round(canopy, terrain)[on_road]
+        # OSM tags woods, not what overhangs a road: a share of the trees round it, as the generator does.
+        # Imagery measures the crowns over the road's cell: keep that (with "max", the larger of the two).
+        osm_c = np.where(veg, np.clip(layers.get("canopy_osm", layers.get("canopy", np.zeros(grid.shape))), 0, 1), 0.0)
+        formula = cfg.road_canopy * gen._trees_round(osm_c, terrain)[on_road]
+        if source == "osm" or "canopy_imagery" not in layers:
+            canopy[on_road] = formula
+        else:
+            measured = np.clip(layers["canopy_imagery"][on_road], 0.0, 1.0)
+            canopy[on_road] = measured if source == "imagery" else np.maximum(formula, measured)
     canyon = np.where(urban, layers.get("canyon", np.ones(grid.shape)), 0.0)
     tv = gen.TARGET_VISIBILITY.get(cfg.target_object, gen.TargetVisibility(0.0, 0.0, 1.0, 1.0))
     cover = Occlusion(canopy=canopy, canyon=canyon, ground_veg_occlusion=cfg.ground_veg_occlusion,
                       air_p=tv.air_p, ground_p=tv.ground_p)
 
     labels = {k[len("label_"):]: v.astype(bool) for k, v in layers.items() if k.startswith("label_")}
-    prior = np.load(folder / "prior.npy") if (folder / "prior.npy").exists() else None
+    prior_path = folder / "priors" / f"{cfg.map_prior}.npy" if cfg.map_prior else folder / "prior.npy"
+    if cfg.map_prior and not prior_path.exists():
+        have = sorted(q.stem for q in (folder / "priors").glob("*.npy"))
+        raise FileNotFoundError(f"map_prior {cfg.map_prior!r}: no {prior_path}; the folder has {have}")
+    prior = np.load(prior_path) if prior_path.exists() else None
     world = gen.World(
         grid=grid, size_m=size, terrain=terrain, road=road, cover=cover, rng=np.random.default_rng(cfg.seed),
         labels=labels, prior=prior, no_target=no_target if no_target.any() else None,
         rendezvous_force=np.array(force).reshape(-1, 2), rendezvous_ban=np.array(ban).reshape(-1, 2),
         meta={"map_dir": str(folder), "map_name": doc.get("name", folder.name), "map_frame": frame.proj4(),
               "map_edits": edit_log, "map_road_stats": stats,
+              "map_landing": landing if landing and (folder / "obstruction.png").exists() else None,
               "map_no_target_fraction": float(no_target.mean())},
     )
     return world, cfg
