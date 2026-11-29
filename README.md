@@ -623,12 +623,16 @@ the target distribution itself: 34.6 ± 1.4, uniform 38.3 ± 1.2, the 9B 43.1 ±
   semantic prior with no segmentation error is the target distribution. `target_label_weights`
   (`{label: weight}`) draws it apart from the prior, e.g. a car mostly in parking lots, to compare
   priors fairly.
-* **Dense maps.** `philly_center_city` has 2631 road nodes (2 × 2 km). The default team's controllers
-  take 2.6 ms per step there, `joint_planner` 6.5 ms (1.4 s at most). With towns closed to landing
-  (`in_towns: false`, the default) it has only 15 rendezvous points, mostly in parks at the edges, and
-  `joint_planner` then runs both UAVs flat by minute 25: it plans sorties that land beyond its horizon
-  wherever the route ends, rendezvous point or not. With docking anywhere it finds the car in 24 min.
-  Allowing town streets (`landing: {in_towns: true}`) gives 1066 rendezvous points.
+* **Dense maps.** `philly_center_city` has 2631 road nodes (2 × 2 km). With towns closed to landing
+  (`in_towns: false`, the default) it has only 15 rendezvous points, mostly in parks at the edges.
+  `joint_planner` lands UAVs only at rendezvous points, including sorties still open when the plan
+  ends (every route ends at one), and when the route passes none near the time a UAV must land,
+  the greedy plans leave the route to reach the nearest one in time (`_rv_detour`). Over map seeds
+  0–11 it finds the car in 30.9 ± 7.7 min on average (median 24.6), with no UAV run flat. Before
+  this change it took 55.0 ± 18.2 min, with 10 UAVs run flat. Docking anywhere takes 37.8 ± 12.7 min
+  and the default team 51.7 ± 18.8. The default team takes about 4 ms per step there, `joint_planner`
+  11–18 ms (2.2 s at most, about the same as with docking anywhere). Allowing town streets
+  (`landing: {in_towns: true}`) gives 1066 rendezvous points.
 * **OSM is incomplete and dated**: tracks and parking are often missing, and the true road network
   is unknown. Synthetic map errors (§1.6) still work on top.
 * Map data © OpenStreetMap contributors, under the ODbL: credit it wherever a map folder or its

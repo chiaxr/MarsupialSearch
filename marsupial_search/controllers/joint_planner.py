@@ -66,6 +66,7 @@ from dataclasses import dataclass, field
 from typing import Callable, Optional
 
 import numpy as np
+from scipy.sparse.csgraph import dijkstra
 
 from marsupial_search.core import (
     BeliefMap,
@@ -214,6 +215,7 @@ class JointPlannerController(MissionController):
         a = self.air_graph.positions
         self.grid_step = float(np.min(np.hypot(*(a[1:] - a[0]).T))) if len(a) > 1 else 1.0
         self._dist_cache: dict[int, np.ndarray] = {}
+        self._rv_cache: Optional[tuple[np.ndarray, np.ndarray]] = None  # _rv_tree
         self.plan = JointPlan([], [], {})
         self.events: list[tuple[int, str, int]] = []
         self.ev_ptr = 0
@@ -341,6 +343,7 @@ class JointPlannerController(MissionController):
         self.road_visited = np.pad(self.road_visited, (0, self.road.n_nodes - len(self.road_visited)))
         self.near_road = self.road.nearest_nodes(self.air_graph.positions)
         self._dist_cache.clear()
+        self._rv_cache = None
         ahead = self.plan.route[self.cur:]
         self.replan_now |= not all(self.road.has_edge(a, b) for a, b in zip(ahead, ahead[1:]))
 
@@ -643,7 +646,9 @@ class JointPlannerController(MissionController):
         for u, state in dep.items():
             s = self._sortie(plan, u, state, None, len(R) - 1, pos[-1])
             t_end = s.node_t[-1] if len(s.node_t) else s.t_start
-            j = self._snap(rv, int(np.clip(np.searchsorted(arrive, t_end), 0, len(R) - 1)))
+            j = int(np.clip(np.searchsorted(arrive, t_end), 0, len(R) - 1))
+            after = np.flatnonzero(rv[j:])  # where the UGV may next take a UAV (none: it cannot land)
+            j += int(after[0]) if len(after) else 0
             opened.append(self._sortie(plan, u, state, None, j, pos[j]))
         for s in sorted(opened, key=lambda s: s.t_arrive):
             spec = self.setup.robots[s.uav]
@@ -653,7 +658,8 @@ class JointPlannerController(MissionController):
                 - e.idle_power * (s.t_land - s.t_arrive + d.dock_duration_s)
             # A tour that ends before the next re-plan would leave the UAV waiting with no landing booked.
             t_end = s.node_t[-1] if len(s.node_t) else s.t_start
-            s.ok = s.e_end >= cfg.uav_reserve_fraction * e.capacity and t_end >= ctx.now + cfg.replan_s
+            s.ok = s.e_end >= cfg.uav_reserve_fraction * e.capacity and t_end >= ctx.now + cfg.replan_s \
+                and bool(rv[s.land_idx])
             ok &= s.ok
             sorties.append(s)
             dock_free = s.t_land + d.dock_duration_s + d.swap_duration_s + d.undock_duration_s + cfg.stop_margin_s
@@ -749,13 +755,56 @@ class JointPlannerController(MissionController):
             plans.append(self._construct(ctx, eager=bool(ctx.docked), rv_first=True))
         return plans
 
+    def _rv_tree(self) -> tuple[np.ndarray, np.ndarray]:
+        """Per road node: the road distance to the nearest rendezvous point (inf: none it can reach),
+        and the next node on the way there (-1 at a rendezvous point). Kept until the map changes."""
+        if self._rv_cache is None:
+            n = self.road.n_nodes
+            rv = np.flatnonzero(self.road.rendezvous[:n] & ~self.road.blocked[:n])
+            if not len(rv):
+                self._rv_cache = (np.full(n, np.inf), np.full(n, -1))
+            else:
+                d, pred, _ = dijkstra(self.road.csr, directed=False, indices=rv, min_only=True,
+                                      return_predecessors=True)
+                self._rv_cache = (d, np.where(pred < 0, -1, pred))  # undirected: a node's predecessor leads to the source
+        return self._rv_cache
+
     def _to_rendezvous(self, src: int) -> list[int]:
         """The shortest way from road node ``src`` to the nearest rendezvous point (``[src]``: none)."""
-        d, pred = self.road.distances_from(int(src))
-        rv = np.flatnonzero(np.isfinite(d) & self.road.rendezvous[:len(d)])
-        if not len(rv):
-            return [int(src)]
-        return [int(n) for n in self.road.path_from_predecessors(pred, int(src), int(rv[np.argmin(d[rv])]))]
+        d, nxt = self._rv_tree()
+        path = [int(src)]
+        if not np.isfinite(d[src]):
+            return path
+        while nxt[path[-1]] >= 0:
+            path.append(int(nxt[path[-1]]))
+        return path
+
+    def _rv_detour(self, ctx: _Context, plan: JointPlan, arr: np.ndarray, s: _Sortie, lo: int, target: float) -> bool:
+        """``rendezvous_points_only``: where rendezvous points are sparse, the route may pass none near
+        the time sortie ``s`` should land (``target``). If the UGV would get to one later by leaving
+        the route, it leaves it at the last index (from ``lo``) that gets it to the nearest rendezvous
+        point by then; the route goes on greedily from there. False (plan unchanged) if not."""
+        if not self.setup.docking.rendezvous_points_only:
+            return False
+        R = np.asarray(plan.route, dtype=int)
+        lo = max(lo, len(ctx.prefix) - 1)
+        if lo >= len(R):
+            return False
+        aim = target - OPEN_LANDING_MARGIN_S
+        rv = self._rv(plan)
+        have = [i for i in range(lo, len(R)) if rv[i] and s.t_start < arr[i] <= aim]
+        t_have = arr[have[-1]] if have else s.t_start
+        if aim - t_have <= 0.25 * (target - s.t_start):  # one on the route late enough
+            return False
+        d, _ = self._rv_tree()
+        t_via = arr[lo:] + d[R[lo:]] / self.ugv_spec.speed
+        ok = np.flatnonzero(t_via <= aim)  # (inf: none it can reach)
+        if not len(ok) or t_via[ok[-1]] <= t_have + OPEN_LANDING_MARGIN_S:
+            return False
+        i = lo + int(ok[-1])
+        plan.route = [int(n) for n in R[:i + 1]] + self._to_rendezvous(R[i])[1:]
+        self._ensure_length(ctx, plan)
+        return True
 
     def _construct(self, ctx: _Context, eager: bool = False, first: Optional[str] = None,
                    rv_first: bool = False) -> JointPlan:
@@ -796,6 +845,8 @@ class JointPlannerController(MissionController):
                 lo = max(ctx.lock, last.off + (s.key == ("visit", len(plan.visits) - 1)))
             else:
                 lo = ctx.lock
+            if self._rv_detour(ctx, plan, ev.arrive, s, lo, target):
+                ev = self._evaluate(ctx, plan, value=False)
             pick = self._pick_landing(ctx, plan, ev.arrive, s, lo, target)
             if pick is None:
                 break
@@ -958,28 +1009,31 @@ class JointPlannerController(MissionController):
         return list(tour[1]) if tour is not None else []
 
     def _ensure_length(self, ctx: _Context, plan: JointPlan) -> None:
-        """Extend the route greedily until the UGV reaches its end well after the horizon."""
+        """Extend the route greedily until the UGV reaches its end well after the horizon. With
+        ``rendezvous_points_only`` it ends at a rendezvous point, so a UAV still in the air when the
+        plan ends always has somewhere to land (``_evaluate``)."""
         want = ctx.h_end + self.cfg.horizon_s / 3
         need = want - self._evaluate(ctx, plan, value=False).arrive[-1]
-        if need <= 0:
-            return
-        P = self.P
-        m = ctx.m0.copy()
-        for n in plan.route:
-            P.sweep(m, P.F_road, n, P.p_ugv)
-        cand = ctx.candidates.copy()
-        cand[plan.route] = False
-        src = plan.route[-1]
-        new, _ = P.ugv_route(m, src, tuple(self.road.positions[src]), cand, need, np.full(P.air.n_nodes, np.inf))
-        plan.route += [int(n) for n in new[1:]]
-        short = want - self._evaluate(ctx, plan, value=False).arrive[-1]
-        nbs = self.road.neighbors(plan.route[-1])
-        if self.setup.docking.rendezvous_points_only:  # (to one where they may land)
-            nbs = sorted(nbs, key=lambda x: not self.road.rendezvous[x[0]])
-        if short > 0 and nbs:  # nothing left to drive for: there and back, so the UAVs can still land
-            nb, length = nbs[0]
-            end = plan.route[-1]
-            plan.route += [int(nb), end] * int(np.ceil(short / (2 * length / self.ugv_spec.speed)))
+        if need > 0:
+            P = self.P
+            m = ctx.m0.copy()
+            for n in plan.route:
+                P.sweep(m, P.F_road, n, P.p_ugv)
+            cand = ctx.candidates.copy()
+            cand[plan.route] = False
+            src = plan.route[-1]
+            new, _ = P.ugv_route(m, src, tuple(self.road.positions[src]), cand, need, np.full(P.air.n_nodes, np.inf))
+            plan.route += [int(n) for n in new[1:]]
+            short = want - self._evaluate(ctx, plan, value=False).arrive[-1]
+            nbs = self.road.neighbors(plan.route[-1])
+            if self.setup.docking.rendezvous_points_only:  # (to one where they may land)
+                nbs = sorted(nbs, key=lambda x: not self.road.rendezvous[x[0]])
+            if short > 0 and nbs:  # nothing left to drive for: there and back, so the UAVs can still land
+                nb, length = nbs[0]
+                end = plan.route[-1]
+                plan.route += [int(nb), end] * int(np.ceil(short / (2 * length / self.ugv_spec.speed)))
+        if self.setup.docking.rendezvous_points_only and not self.road.rendezvous[plan.route[-1]]:
+            plan.route += self._to_rendezvous(plan.route[-1])[1:]
 
     # ------------------------------------------------------------------ search
     def _search(self, ctx: _Context, starts: list[JointPlan]) -> JointPlan:
