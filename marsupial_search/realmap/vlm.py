@@ -11,6 +11,12 @@ so a rerun only asks what it has not asked, and a result can be traced to the qu
   nodes under full canopy open); the build's ``obstruction.png`` rule is the better source.
 * :func:`patch_prior`: per patch (100 m), how likely the target is there and which context labels
   are visible: a prior (``priors/vlm_<object>.npy``, ``prior_model: map, map_prior: vlm_<object>``).
+* :func:`road_check`: per road node (spaced out), a crop with the node marked, asking whether a car could drive
+  there. Where the model sees no road, or a blocked one, it suggests a ``remove`` edit; a road it
+  cannot see (trees, shadow) is left alone. Accept them with ``accept_suggestions(kinds=("remove",))``.
+  qwen3.5-9b rarely answers "no" even off any road (README §1.7), so few suggestions prove little.
+* :func:`disagreements`: from the cached patch answers, where the model and OSM disagree on what is
+  in a patch (``vlm/disagreements.geojson``, polygons to review in a GIS: OSM's missing parking lots).
 * :func:`pick_labels`: the language-model step of LMPath: which context labels the target is found in.
 * :func:`benchmark`: the patch question on a sample of patches, scored against the OSM layers, per model.
 
@@ -42,7 +48,7 @@ LIKELIHOOD = ("none", "low", "medium", "high")
 LIKELIHOOD_WEIGHT = {"none": 0.0, "low": 0.1, "medium": 0.4, "high": 1.0}
 VISIBLE = ("road", "parking lot", "driveway", "buildings", "trees", "grass or field", "water", "railway",
            "construction site", "sports field")
-PROMPT_VERSION = {"rendezvous": 1, "patch": 1, "labels": 1}
+PROMPT_VERSION = {"rendezvous": 1, "patch": 1, "labels": 1, "road": 1}
 
 
 @dataclasses.dataclass
@@ -232,6 +238,90 @@ def rendezvous_check(folder: Path, client: VLMClient, spacing_m: float = 100.0, 
         f["properties"]["edit"] == "no_rendezvous" for f in suggestions)}
 
 
+# ------------------------------------------------------------------ roads
+
+ROAD_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "road_at_cross": {"type": "string", "enum": ["yes", "hidden by trees or shadow", "no"]},
+        "surface": {"type": "string", "enum": ["paved", "unpaved", "unclear"]},
+        "blocked": {"type": "boolean"},
+    },
+    "required": ["road_at_cross", "surface", "blocked"],
+    "additionalProperties": False,
+}
+ROAD_CROP_M = 60.0
+
+
+def road_prompt(side_m: float) -> str:
+    return (f"Top-down aerial photo, north up, {side_m:.0f} m across. Is there a road or track a car could drive on "
+            "under the centre of the red cross? Answer 'hidden by trees or shadow' if tree crowns or shadow cover "
+            "the centre so you cannot tell. Give its surface, and whether it is blocked there (a barrier, "
+            "construction, a building or water across it, or it ends).")
+
+
+def road_crop(img, res, size, xy, side_m: float = ROAD_CROP_M) -> np.ndarray:
+    c = crop(img, res, size, xy, side_m)
+    pil = Image.fromarray(c)
+    d = ImageDraw.Draw(pil)
+    n = c.shape[0]
+    w, arm = max(2, n // 150), n // 12
+    d.line([n / 2 - arm, n / 2, n / 2 + arm, n / 2], fill=(255, 0, 0), width=w)
+    d.line([n / 2, n / 2 - arm, n / 2, n / 2 + arm], fill=(255, 0, 0), width=w)
+    return np.asarray(pil)
+
+
+def road_flagged(answer: dict) -> bool:
+    """Does the answer say the map's road is not drivable there (and not merely out of sight)?"""
+    return answer.get("road_at_cross") == "no" or bool(answer.get("blocked"))
+
+
+def road_check(folder: Path, client: VLMClient, spacing_m: float = 150.0, limit: Optional[int] = None,
+               seed: int = 0, log=print) -> dict:
+    """Ask about the road nodes (``spacing_m`` apart); write ``vlm/roads.geojson`` (every answer) and
+    ``remove`` suggestions (``suggestions.geojson``) where the model sees no road or a blocked one."""
+    from marsupial_search.core import RobotType
+    from marsupial_search.sim import SCENARIO_BASES, generate_scenario
+
+    doc, frame, grid, size, img, res = _map(folder)
+    cfg = SCENARIO_BASES["real"](seed)
+    cfg.map_dir = str(folder)
+    road = generate_scenario(cfg).graphs[RobotType.UGV]
+    cand = _spaced(road.positions, spacing_m)
+    if limit is not None:
+        cand = cand[:limit]
+    cache = _Cache(folder / "vlm" / "roads.json")
+    verdicts, suggestions = [], []
+    t0 = time.time()
+    for k, i in enumerate(cand):
+        xy = road.positions[i]
+        key = f"{client.cfg.model}|v{PROMPT_VERSION['road']}|{ROAD_CROP_M:g}|{xy[0]:.1f},{xy[1]:.1f}"
+        ans = cache.get(key)
+        if ans is None:
+            ans = client.ask(road_prompt(ROAD_CROP_M), ROAD_SCHEMA, road_crop(img, res, size, xy))
+            cache.put(key, ans)
+            if (k + 1) % 10 == 0:
+                cache.save()
+                log(f"  roads: {k + 1}/{len(cand)} ({(time.time() - t0) / (k + 1):.1f} s each)")
+        lonlat = frame.inverse_xy(xy)[0].tolist()
+        flag = road_flagged(ans)
+        props = {"node": int(i), "flagged": flag, "model": client.cfg.model, **ans}
+        verdicts.append({"type": "Feature", "properties": props, "geometry": {"type": "Point", "coordinates": lonlat}})
+        if flag:
+            suggestions.append({"type": "Feature", "geometry": {"type": "Point", "coordinates": lonlat},
+                                "properties": {"edit": "remove", "source": "vlm", "model": client.cfg.model, **ans}})
+    cache.save()
+    write_geojson(folder / "vlm" / "roads.geojson", verdicts)
+    write_geojson(folder / "suggestions.geojson", [f for f in read_geojson(folder / "suggestions.geojson")
+                                                   if (f.get("properties") or {}).get("edit") != "remove"]
+                  + suggestions)
+    seen = [f["properties"]["road_at_cross"] for f in verdicts]
+    return {"asked": len(cand), "road": seen.count("yes"), "hidden": seen.count("hidden by trees or shadow"),
+            "no_road": seen.count("no"), "blocked": sum(bool(f["properties"]["blocked"]) for f in verdicts),
+            "unpaved": sum(f["properties"]["surface"] == "unpaved" for f in verdicts),
+            "suggest_remove": len(suggestions)}
+
+
 def accept_suggestions(folder: Path, kinds: tuple[str, ...] = ("rendezvous", "no_rendezvous")) -> int:
     """Move suggestions of these kinds into ``edits.geojson`` (skipping ones already there)."""
     edits = read_geojson(folder / "edits.geojson")
@@ -312,6 +402,36 @@ def patch_prior(folder: Path, client: VLMClient, target: str = "car", patch_m: f
     out.parent.mkdir(exist_ok=True)
     np.save(out, cells / cells.sum())
     return out
+
+
+def disagreements(folder: Path, model: str = VLMConfig.model, target: str = "car", patch_m: float = 100.0) -> dict:
+    """Where the cached patch answers (``patch_prior`` asked them) and the map's layers (``osm_truth``)
+    disagree on what a patch holds: ``vlm/disagreements.geojson``, one polygon per patch and label, with
+    ``model`` and ``osm`` (True: present). Nothing is asked; patches never asked are skipped."""
+    doc, frame, grid, size, img, res = _map(folder)
+    cache = _Cache(folder / "vlm" / "patches.json")
+    centres, _, _ = _patches(grid, patch_m)
+    feats, counts, asked = [], {}, 0
+    for xy in centres:
+        ans = cache.get(f"{model}|v{PROMPT_VERSION['patch']}|{target}|{patch_m:g}|{xy[0]:.1f},{xy[1]:.1f}")
+        if ans is None:
+            continue
+        asked += 1
+        seen = set(ans.get("visible", []))
+        h = patch_m / 2
+        ring = frame.inverse_xy(np.array([[xy[0] - h, xy[1] - h], [xy[0] + h, xy[1] - h], [xy[0] + h, xy[1] + h],
+                                          [xy[0] - h, xy[1] + h], [xy[0] - h, xy[1] - h]])).tolist()
+        for label, osm in osm_truth(folder, grid, xy, patch_m).items():
+            if (label in seen) != osm:
+                key = f"{label}: {'model only' if not osm else 'OSM only'}"
+                counts[key] = counts.get(key, 0) + 1
+                feats.append({"type": "Feature", "geometry": {"type": "Polygon", "coordinates": [ring]},
+                              "properties": {"label": label, "model": not osm, "osm": osm, "vlm_model": model,
+                                             "likelihood": ans.get("likelihood")}})
+    if not asked:
+        raise FileNotFoundError(f"no cached patch answers for {model} ({target}, {patch_m:g} m): run the prior task first")
+    write_geojson(folder / "vlm" / "disagreements.geojson", feats)
+    return {"patches": asked, **dict(sorted(counts.items()))}
 
 
 def osm_truth(folder: Path, grid, xy, patch_m: float) -> dict[str, bool]:

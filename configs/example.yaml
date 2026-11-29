@@ -264,6 +264,7 @@ scenario:
   prior_model: semantic              # semantic (LMPath proxy) | gaussian_mixture | map (a real map folder's prior.npy)
   target_object: hiker               # car | building | hiker (default: car)
   prior_labels: null                 # label names that override target_object's (road, urban, vegetation, road_near_vegetation, vegetation_near_road_node; on a real map also parking, building, park, farmland, forest)
+  target_label_weights: null         # where the hidden target is, apart from the prior: {label: weight}, e.g. {parking: 3, road: 1} (a cell: the sum of its true labels' weights; null: uniform over the prior labels' true cells)
   target_ugv_confirmable: true       # the target lies within UGV sensor range of the roads it can reach (false: anywhere, e.g. where blockages cut the road off)
   target_confirmable_roads: mapped   # ... of which roads: mapped (without blocked nodes) | all (any it can reach on the true network, mapped or not)
   prior_segmentation_error: 0.1      # share of label area mislabelled (half missed, half spurious)

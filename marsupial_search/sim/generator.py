@@ -240,6 +240,9 @@ class ScenarioConfig:
     # nodes) or "all" (any the UGV can reach on the true network: the target may be by a road missing from the map)
     target_confirmable_roads: str = "mapped"
     prior_labels: Optional[tuple[str, ...]] = None  # label names (see label_mask); overrides the object
+    # Where the hidden target is, apart from the prior: {label: weight}. A cell's chance is the sum of the weights
+    # of the true labels it carries (a cell with none: 0). None: uniform over the prior labels' true cells.
+    target_label_weights: Optional[dict[str, float]] = None
     prior_segmentation_error: float = 0.1  # share of label area mislabelled (half missed, half spurious)
     prior_error_blob_m: float = 75.0  # spatial scale of segmentation errors
     prior_mask_blur_m: float = 25.0  # soft mask edges (sliding-window averaging)
@@ -623,7 +626,22 @@ def assemble_scenario(world: World, cfg: ScenarioConfig) -> Scenario:
             prior = _semantic_prior(grid, known, cfg, rng)
         else:  # a prior made elsewhere (the map folder's prior.npy); the target is still drawn from the true labels
             prior = _map_prior(world, cfg)
-        target_dist = truth.astype(float)  # uniform over true label cells
+        if cfg.target_label_weights is None:
+            target_dist = truth.astype(float)  # uniform over true label cells
+        else:  # drawn apart from the prior's labels
+            target_dist = np.zeros(grid.shape)
+            for lab, w in cfg.target_label_weights.items():
+                if w < 0:
+                    raise ValueError(f"target_label_weights: {lab} has a negative weight")
+                mask = world.labels[lab] if lab in world.labels else \
+                    label_mask(lab, grid, terrain, full_road, cfg.fleet.ugv_sensor_range)
+                target_dist += w * mask
+            if world.no_target is not None:
+                target_dist *= ~world.no_target
+            if not target_dist.any():
+                raise ValueError(f"target_label_weights {cfg.target_label_weights}: no cell carries a weighted label")
+    elif cfg.target_label_weights is not None:
+        raise ValueError("target_label_weights needs prior_model semantic or map")
     elif cfg.prior_model == "gaussian_mixture":
         prior = _gaussian_mixture_prior(grid, map_terrain, cfg, rng)
         truth, target_dist = None, prior if world.no_target is None else prior * ~world.no_target

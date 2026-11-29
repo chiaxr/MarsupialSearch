@@ -11,6 +11,7 @@ scenario:
   map_dir: maps/philly_navy_yard
   target_object: car
   prior_labels: [road, urban, parking]
+  target_label_weights: {parking: 4, road: 1}  # the car: 4 to 1 in a parking lot, apart from the prior
   prior_model: map
   map_prior: vlm_car               # priors/vlm_car.npy: qwen3.5-9b, per 100 m patch
 mission:

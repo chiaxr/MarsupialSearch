@@ -1,9 +1,10 @@
 # A car in Philadelphia's Navy Yard and stadium lots (2 km x 2 km, OSM + USGS NAIP imagery).
 #   python scripts/build_real_map.py maps/philly_navy_yard          # (re)build from the cached downloads
 #   python scripts/compare.py --config configs/real_philly_navy_yard.yaml
-# The target is drawn from the OSM labels below. This file's prior is those same labels, exactly
-# (prior_segmentation_error: 0): a best case. configs/real_philly_navy_yard_vlm.yaml swaps in a local
-# vision model's prior (scripts/map_models.py prior), on the same seeds, starts and targets.
+# This file's prior is the OSM labels below, exactly (prior_segmentation_error: 0). The car is drawn
+# apart from it (target_label_weights: 4 to 1 in an OSM parking lot over a road), so a prior that
+# knows where cars park can beat it. configs/real_philly_navy_yard_vlm.yaml swaps in a local vision
+# model's prior (scripts/map_models.py prior), _uniform.yaml none, on the same seeds, starts and targets.
 teams:
   - {ugv0: ugv_timed_route, uav0: uav_greedy_tour, uav1: uav_greedy_tour}
 out: outputs/real_philly_navy_yard
@@ -12,6 +13,7 @@ scenario:
   map_dir: maps/philly_navy_yard
   target_object: car
   prior_labels: [road, urban, parking]
+  target_label_weights: {parking: 4, road: 1}  # the car: 4 to 1 in a parking lot, apart from the prior
   prior_segmentation_error: 0.0   # (and so the UGV's start is the same as with prior_model: map)
 mission:
   seed: 0

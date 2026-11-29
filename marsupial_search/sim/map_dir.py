@@ -38,6 +38,9 @@ they always match it.
                                         is a rendezvous point whatever the cover
 ``no_rendezvous``  Point / Polygon      that node, or the nodes inside, are not
 ``no_target``      Polygon              the target is never there (no label, no prior)
+``label``          Polygon              the cells inside carry the label in its ``label``
+                                        property (e.g. ``parking``), as OSM's own do;
+                                        ``"remove": true`` takes it away instead
 =================  ===================  ====================================================
 
 Each edit's outcome (applied, or what it missed) is in ``scenario.meta["map_edits"]``.
@@ -61,7 +64,7 @@ from .geo import LocalFrame
 from .visibility import Occlusion
 
 MAP_FORMAT = 1
-EDIT_KINDS = ("road", "remove", "rendezvous", "no_rendezvous", "no_target")
+EDIT_KINDS = ("road", "remove", "rendezvous", "no_rendezvous", "no_target", "label")
 
 
 @dataclasses.dataclass(frozen=True)
@@ -526,6 +529,18 @@ def load_world(cfg):
                       air_p=tv.air_p, ground_p=tv.ground_p)
 
     labels = {k[len("label_"):]: v.astype(bool) for k, v in layers.items() if k.startswith("label_")}
+    for f in by_kind["label"]:
+        props = f.get("properties") or {}
+        name = props.get("label")
+        polys = _polygons(f["geometry"], frame)
+        if not name or not polys:
+            edit_log.append(f"edit {f['_i']}: label: needs a Polygon and a 'label' property: ignored")
+            continue
+        cells = cells_in_polygons(grid, polys)
+        have = labels.get(name, np.zeros(grid.shape, dtype=bool))
+        labels[name] = have & ~cells if props.get("remove") else have | cells
+        edit_log.append(f"edit {f['_i']}: label {name}: {'removed from' if props.get('remove') else 'added to'} "
+                        f"{int(cells.sum())} cell(s)")
     prior_path = folder / "priors" / f"{cfg.map_prior}.npy" if cfg.map_prior else folder / "prior.npy"
     if cfg.map_prior and not prior_path.exists():
         have = sorted(q.stem for q in (folder / "priors").glob("*.npy"))
@@ -538,6 +553,7 @@ def load_world(cfg):
         meta={"map_dir": str(folder), "map_name": doc.get("name", folder.name), "map_frame": frame.proj4(),
               "map_edits": edit_log, "map_road_stats": stats,
               "map_landing": landing if landing and (folder / "obstruction.png").exists() else None,
-              "map_no_target_fraction": float(no_target.mean())},
+              "map_no_target_fraction": float(no_target.mean()),
+              "map_imagery_source": (doc.get("imagery") or {}).get("attribution") or None},
     )
     return world, cfg

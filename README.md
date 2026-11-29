@@ -494,6 +494,7 @@ refuses to overwrite a `roads.geojson` edited by hand, unless `--force`):
 | `rendezvous` | Point | the nearest road node (within 30 m) is a rendezvous point whatever the tree cover |
 | `no_rendezvous` | Point / Polygon | that node / the nodes inside are not |
 | `no_target` | Polygon | the target is never there |
+| `label` | Polygon | the cells inside carry the label in its `label` property (e.g. `parking`, for a lot OSM lacks); `"remove": true` takes it away |
 
 `python scripts/build_real_map.py maps/<name> --check` then rewrites `report.md` and `preview.png`:
 road nodes and dead ends (at the map's edge too), what was dropped, the rendezvous points and the
@@ -511,7 +512,9 @@ and use as model input:
 | `usgs_naip_plus` | United States (USGS The National Map: NAIP + city orthoimagery) | 0.15–1 m (Philadelphia about 0.3 m) | R, G, B, NIR | public domain |
 | `nrw_dop` | North Rhine-Westphalia, Germany | 0.1–0.2 m | RGB, colour infrared | dl-de/zero-2-0 |
 
-Other sources: `type: wms | arcgis | xyz` with a `url` (`imagery.py` documents the keys).
+Other sources: `type: wms | arcgis | xyz` with a `url` (`imagery.py` documents the keys). Scenario and
+mission plots (`plot_scenario`, `plot_result`, the check's `preview.png`) draw the image under the roads
+in place of the terrain colours.
 `canopy_source: imagery` (or `max`, with OSM) takes the tree cover from the image instead of the OSM
 tree tags (`realmap/canopy.py`: NDVI, or excess green without NIR, then texture to tell crowns from
 lawns). Both are kept in `layers.npz` (`canopy_osm`, `canopy_imagery`). On `maps/philly_wissahickon`
@@ -542,6 +545,16 @@ vision model (LM Studio: `lms server start`, `lms load qwen/qwen3.5-9b`). Every 
 * `prior`: per 100 m patch, how likely the target is there (none / low / medium / high, weighted
   0 / 0.1 / 0.4 / 1) and what is visible: `priors/vlm_<object>.npy`. Run with
   `prior_model: map, map_prior: vlm_car`; the target is still drawn from the OSM labels.
+* `roads`: per road node (150 m apart), a crop with the node marked: could a car drive there? Where the
+  model sees no road, or a blocked one, it suggests a `remove` edit (`accept --kinds remove`); a road
+  hidden by trees or shadow is left alone. Every answer is in `vlm/roads.geojson`. qwen3.5-9b is a poor
+  judge: on `philly_navy_yard` it flagged none of 94 OSM road nodes, but at 20 points away from the
+  road graph it also said "road" to grass, water, a ballfield and a roof, and "no" only twice (both
+  gravel roofs). Read an empty suggestion list as "not checked", not as "the roads are right".
+* `disagreements`: from the cached `prior` answers (no new questions), the patches where the model and
+  the map disagree on what is there (`vlm/disagreements.geojson`, to review in a GIS). On
+  `philly_navy_yard` the model saw parking in 110 patches where OSM has none, and in 9 of 12 checked
+  by eye it was right: lots OSM does not tag. Draw them as `label` edits.
 * `labels`: LMPath's language-model step, which labels a target is found in (for `prior_labels`).
 * `benchmark`: the patch question on a sample of patches per model, scored against the OSM layers
   (buildings, trees, parking, water), with seconds per answer.
@@ -561,22 +574,25 @@ the default; larger models that fit 32 GB (e.g. Qwen3.5-35B-A3B, about 20 GB at 
 26B-A4B, about 15 GB) are untested here: run `benchmark` with them before trusting their answers.
 
 Does the model prior help? On `philly_navy_yard` (2 × 2 km, NAIP), the default team looking for a car,
-8 seeds × 2 targets, all found (`configs/real_philly_navy_yard*.yaml`). The UGV start and targets are
-the same in all three runs, since `prior_segmentation_error: 0` keeps the random stream the same:
+8 seeds × 2 targets, all found (`configs/real_philly_navy_yard*.yaml`). The car is drawn apart from
+every prior (`target_label_weights: {parking: 4, road: 1}`: 4 to 1 in an OSM parking lot over a road).
+The UGV starts and targets are the same in all three runs (`prior_segmentation_error: 0` keeps the
+random stream the same):
 
-| prior | mass on the target's cells | effective cells (of 6400) | expected time to find [min] |
+| prior | mass on OSM parking | effective cells (of 6400) | expected time to find [min] |
 |---|---|---|---|
-| OSM labels, exact (`road, urban, parking`) | 1.00 | 4667 | 34.6 ± 1.4 |
-| uniform (`priors/uniform.npy`) | 0.86 | 5783 | 38.3 ± 1.2 |
-| qwen3.5-9b, per 100 m patch (`priors/vlm_car.npy`) | 0.90 | 5139 | 43.1 ± 2.6 |
+| OSM labels, exact (`road, urban, parking`, equal weight) | 0.35 | 4667 | 22.8 ± 1.0 |
+| uniform (`priors/uniform.npy`) | 0.25 | 5783 | 29.2 ± 2.4 |
+| qwen3.5-9b, per 100 m patch (`priors/vlm_car.npy`) | 0.27 | 5139 | 33.5 ± 3.3 |
 
-The model's prior is the slowest of the three, even though it puts more mass on the target's cells
-than uniform does. The target is drawn uniformly over the OSM label cells, which cover 80 % of this
-area. The model piles weight on parking lots and wide roads, so it is overconfident inside that
-spread, and wrong-but-sharp costs more than vague. This test favours the label prior by
-construction, since that prior is the target's own distribution; it says nothing about a real car,
-which is more likely in a parking lot. A fair test of a model prior needs targets drawn from
-something other than the labels it is compared with.
+(88 % of the targets are on OSM parking, which is 23 % of the map.) The model's prior is no better
+informed than uniform (0.27 against 0.25 on parking) but sharper, so it sends the search the wrong
+way. Its likelihood answers follow what it sees (every "high" is a patch with a parking lot in it),
+but it sees parking in 274 of 400 patches: in this area of lots, at 100 m, that singles out little.
+Its errors are partly OSM's: many of its lots are real but untagged, so no target is drawn there.
+Finer patches, or a segmentation prior (SAM 3, `import-prior`), are the next things to try. With the
+target drawn from the prior's own labels instead (`target_label_weights: null`) the label prior is
+the target distribution itself: 34.6 ± 1.4, uniform 38.3 ± 1.2, the model 43.1 ± 2.6.
 
 **What differs from a generated map.**
 
@@ -589,6 +605,16 @@ something other than the labels it is compared with.
   undegraded masks. `prior_model: map` uses the folder's `prior.npy` instead (LMPath / SAM 3,
   a local model, anything on the grid) while the target is still drawn from the OSM labels, so a
   prior's real errors cost what they would.
+* **Where the target is.** By default it is drawn uniformly over the prior labels' true cells, so the
+  semantic prior with no segmentation error is the target distribution. `target_label_weights`
+  (`{label: weight}`) draws it apart from the prior, e.g. a car mostly in parking lots, to compare
+  priors fairly.
+* **Dense maps.** `philly_center_city` has 2631 road nodes (2 × 2 km). The default team's controllers
+  take 2.6 ms per step there, `joint_planner` 6.5 ms (1.4 s at most). With towns closed to landing
+  (`in_towns: false`, the default) it has only 15 rendezvous points, mostly in parks at the edges, and
+  `joint_planner` then runs both UAVs flat by minute 25: it plans sorties that land beyond its horizon
+  wherever the route ends, rendezvous point or not. With docking anywhere it finds the car in 24 min.
+  Allowing town streets (`landing: {in_towns: true}`) gives 1066 rendezvous points.
 * **OSM is incomplete and dated**: tracks and parking are often missing, and the true road network
   is unknown. Synthetic map errors (§1.6) still work on top.
 * Map data © OpenStreetMap contributors, under the ODbL: credit it wherever a map folder or its

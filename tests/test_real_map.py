@@ -201,6 +201,44 @@ def test_extra_labels_and_a_map_prior(tmp_path):
     np.testing.assert_array_equal(sc2.meta["label_mask"], _scenario(folder).meta["label_mask"])
 
 
+def test_target_label_weights_draw_the_target_apart_from_the_prior(tmp_path):
+    folder = _build(tmp_path)
+    base = _scenario(folder, prior_segmentation_error=0.0)
+    sc = _scenario(folder, prior_segmentation_error=0.0, target_label_weights={"parking": 3.0, "road": 1.0})
+    td, g = sc.meta["target_distribution"], sc.grid
+    park, road = td[g.world_to_cell(200, 380)], td[g.world_to_cell(300, 150)]
+    assert park == 3.0 and road in (1.0, 4.0)  # a cell's weight: the sum over the labels it carries
+    assert td[g.world_to_cell(450, 100)] == 0  # the pond: no label
+    np.testing.assert_array_equal(sc.prior, base.prior)  # the prior is unchanged
+    assert sc.graphs[RobotType.UGV].n_nodes == base.graphs[RobotType.UGV].n_nodes
+    for seed in range(6):  # always on a weighted cell
+        t = _scenario(folder, seed=seed, target_label_weights={"parking": 1.0})
+        assert t.meta["target_distribution"][g.world_to_cell(*t.target_xy)] > 0
+    with pytest.raises(ValueError, match="no cell carries"):
+        _scenario(folder, target_label_weights={"farmland": 1.0})
+    with pytest.raises(ValueError, match="semantic or map"):
+        _scenario(folder, prior_model="gaussian_mixture", target_label_weights={"road": 1.0})
+
+
+def test_label_edits_add_and_take_away_labels(tmp_path):
+    folder = _build(tmp_path)
+    lot = (500, 100)  # south-east, no parking in OSM
+    over = dict(prior_labels=("parking", "road"), prior_segmentation_error=0.0, prior_mask_blur_m=0.0)
+    g = _scenario(folder, **over).grid
+    assert not _scenario(folder, **over).meta["label_mask"][g.world_to_cell(*lot)]
+    write_geojson(folder / "edits.geojson", [
+        {"type": "Feature", "properties": {"edit": "label", "label": "parking"},
+         "geometry": _poly((475, 75), (550, 75), (550, 150), (475, 150))},
+        {"type": "Feature", "properties": {"edit": "label", "label": "parking", "remove": True},
+         "geometry": _poly((150, 330), (250, 330), (250, 430), (150, 430))},  # OSM's lot
+        {"type": "Feature", "properties": {"edit": "label"}, "geometry": _poly((0, 0), (50, 0), (50, 50))}])
+    sc = _scenario(folder, **over)
+    lm = sc.meta["label_mask"]
+    assert lm[g.world_to_cell(*lot)] and not lm[g.world_to_cell(200, 380)]
+    log = sc.meta["map_edits"]
+    assert "added to" in log[0] and "removed from" in log[1] and "ignored" in log[2]
+
+
 def test_edits_change_the_map_on_load(tmp_path):
     folder = _build(tmp_path)
     base = _scenario(folder).graphs[RobotType.UGV]

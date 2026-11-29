@@ -62,7 +62,10 @@ class _Handler(BaseHTTPRequestHandler):
                 raw = base64.b64decode(part["image_url"]["url"].split(",", 1)[1])
                 img = np.asarray(Image.open(io.BytesIO(raw)).convert("RGB"), dtype=float)
         green = img is not None and img[..., 1].mean() > img[..., 0].mean() + 20
-        if "red circle" in text:
+        if "red cross" in text:  # the road check: a road under trees is hidden; on the grey east, 'no road'
+            ans = {"road_at_cross": "hidden by trees or shadow" if green else "no", "surface": "unclear",
+                   "blocked": False}
+        elif "red circle" in text:
             ans = {"trees_in_circle": "many" if green else "none", "buildings_in_circle": False,
                    "open_for_landing": not green}
         elif "map labels" in text:
@@ -184,3 +187,33 @@ def test_rendezvous_points_come_from_the_obstruction_raster(folder):
     near = lambda xy: int(np.argmin(np.linalg.norm(road2.positions - np.array(xy), axis=1)))
     assert not road2.rendezvous[near((400, 300))] and road2.rendezvous[near((100, 300))]
     assert road2.rendezvous.sum() == road.rendezvous.sum()
+
+
+def test_road_check_suggests_removals_that_need_accepting(folder, server):
+    client = vlm.VLMClient(vlm.VLMConfig(url=f"{server}/v1", model="fake"))
+    before = _scenario(folder).graphs[RobotType.UGV]
+    out = vlm.road_check(folder, client, spacing_m=80.0)
+    assert out["asked"] == client.calls > 0 and out["hidden"] > 0 and out["suggest_remove"] == out["no_road"] > 0
+    sugg = read_geojson(folder / "suggestions.geojson")
+    assert len(sugg) == out["suggest_remove"] and all(f["properties"]["edit"] == "remove" for f in sugg)
+    xy = FRAME.forward_xy(np.array([f["geometry"]["coordinates"] for f in sugg]))
+    assert (xy[:, 0] > 280).all()  # only on the grey east: a road under the western trees is left alone
+    assert _scenario(folder).graphs[RobotType.UGV].n_nodes == before.n_nodes  # nothing until accepted
+    assert vlm.accept_suggestions(folder, ("rendezvous",)) == 0
+    assert vlm.accept_suggestions(folder, ("remove",)) == len(sugg)
+    after = _scenario(folder).graphs[RobotType.UGV]
+    assert after.n_nodes < before.n_nodes
+    assert sum("remove: node" in e for e in _scenario(folder).meta["map_edits"]) == len(sugg)
+
+
+def test_disagreements_come_from_the_cached_patch_answers(folder, server):
+    with pytest.raises(FileNotFoundError, match="prior task"):
+        vlm.disagreements(folder, "fake", "car")
+    client = vlm.VLMClient(vlm.VLMConfig(url=f"{server}/v1", model="fake"))
+    vlm.patch_prior(folder, client, "car", patch_m=100.0)
+    calls = client.calls
+    out = vlm.disagreements(folder, "fake", "car", 100.0)
+    assert client.calls == calls and out["patches"] == 36
+    feats = read_geojson(folder / "vlm" / "disagreements.geojson")
+    assert len(feats) == sum(v for k, v in out.items() if k != "patches") > 0
+    assert all(f["properties"]["model"] != f["properties"]["osm"] for f in feats)
