@@ -1,0 +1,8 @@
+name: freiburg_east
+center:
+- 47.99
+- 7.88
+size_m:
+- 2000.0
+- 2000.0
+cell_m: 25.0

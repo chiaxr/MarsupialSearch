@@ -24,6 +24,7 @@ Reproduce with `python scripts/run_mission.py --config configs/small_car.yaml --
   - [1.4 Radio channel](#14-radio-channel)
   - [1.5 Environments](#15-environments)
   - [1.6 Road-map mismatch](#16-road-map-mismatch)
+  - [1.7 Real maps](#17-real-maps)
 - [2. Controllers](#2-controllers) (algorithm details in [controllers.md](controllers.md))
   - [2.1 Controller interface](#21-controller-interface-the-deployment-boundary)
   - [2.2 Radio messages](#22-radio-messages)
@@ -55,17 +56,21 @@ marsupial_search/
   core/          portable: messages, graph, grid, belief map, controller interface
   controllers/   portable: policies and the oracle (depend only on marsupial_search.core + numpy/scipy)
   sim/           research only: scenario generator, simulator (with what occlusion lets each sensor see, and what a
-                 high UAV mistakes for the target), evaluation
+                 high UAV mistakes for the target), evaluation, real map folders (map_dir.py, geo.py)
+  realmap/       research only: build a real map folder from OpenStreetMap, and check it
   viz/           research only: matplotlib plots / MP4 (ffmpeg)
 configs/         YAML experiment files (example.yaml documents the format; small_car_mismatch.yaml: a wrong road map;
                  small_car_ctp.yaml: the UGV planning round blockages not yet seen; small_car_cutoff.yaml: blockages
                  that cut off parts of the network; small_car_scout.yaml: a near and a far scout;
                  small_car_verify.yaml: the near scout verifying sightings the UGV cannot reach;
                  small_hiker_occluded.yaml: tree cover and street canyons hiding the target and the roads;
-                 small_car_false_alarms.yaml: decoys and clutter a high UAV mistakes for the target)
+                 small_car_false_alarms.yaml: decoys and clutter a high UAV mistakes for the target;
+                 real_example.yaml: a real map)
+maps/            real map folders (scripts/build_real_map.py)
 scripts/
   run_mission.py one mission + plots + MP4
   compare.py     teams x map seeds x target seeds -> CSV + summary + plot
+  build_real_map.py  a real map folder from OpenStreetMap + its check (report.md, preview.png)
 tests/
 controllers.md   how each controller works, and how to add one
 ```
@@ -439,6 +444,80 @@ take-off at the same rendezvous point (a hand-over: the plan offers it as `hando
 search route does not seek them out. With it off, UAVs dock anywhere on the road.
 Plots mark them in orange (hollow on missing roads), and the scenario plot has a tree-cover
 panel with the 0.1 limit dotted.
+
+### 1.7 Real maps
+
+A scenario can run on a real place instead of a generated map: `scenario: {base: real, map_dir:
+maps/<name>}`. The map folder holds the ground truth the generator would otherwise make (terrain,
+roads, tree cover, buildings); everything from the robots' road map on is made as for a generated
+map (`generate_scenario` = `build_world` or `map_dir.load_world`, then `assemble_scenario`), so the
+seed still draws the target, the UGV's start, any synthetic map errors (§1.6) and false alarms.
+
+```bash
+python scripts/build_real_map.py maps/freiburg_east --center 47.99 7.88 --size 2000   # download, build, check
+python scripts/run_mission.py --config configs/real_example.yaml
+```
+
+**Building** (`marsupial_search/realmap/`, standard library + numpy/scipy/Pillow/PyYAML, no GIS stack).
+`area.yaml` gives the place (centre and size, or a lon/lat box), the cell size and the OSM tag
+choices (`realmap/build.py` documents every key). The OpenStreetMap download (Overpass API,
+retried on mirrors when busy) is cached in `raw/osm.json`, so a rebuild is offline and repeatable.
+The map lives in a local transverse Mercator frame centred on it (`sim/geo.py`; `map.yaml` has its
+PROJ string and `map.prj` its WKT for a GIS), with (0, 0) at the south-west corner.
+
+| layer | from OSM |
+|---|---|
+| roads | `highway=*` values the UGV drives (`ugv_highways`: motorway to residential, `service`, `track`), without `access`/`vehicle`/`motor_vehicle` `no` or `private`, nor tunnels. Kept as **lines** (`roads.geojson`, lon/lat) |
+| urban | building footprints over 12 % of the ground round a cell (Gaussian, 50 m), or 6 % inside built-up landuse; towns under 4 cells dropped |
+| tree cover | the share of a cell under each tree tag times its density (`natural=wood` 0.8, `natural=scrub` 0.4, `leisure=park` 0.25, …) |
+| building canyon | mean building height round a cell (`height`, else `building:levels` × 3 m, else 2 levels) over a 12 m street |
+| no target | water over half the cell: no label, no prior, no target there |
+| labels | `label_<name>` masks for `prior_labels`: `parking`, `building`, `park`, `farmland`, `forest` (e.g. `prior_labels: [road, parking]` for a car) |
+
+**The road graph is rebuilt from the lines on every load.** Lines join only where they share a
+vertex, as OSM ways do at junctions, so a bridge does not join the road under it. Each stretch
+between junctions gets nodes at most `road_node_spacing` (55 m) apart along its curve; edges under
+10 m are contracted; only the largest connected part is kept (roads that join the rest only
+outside the map, or only by footpaths, are dropped and counted in the check). The road cells of
+the terrain are drawn from this graph, so terrain and graph always agree.
+
+**Editing.** Open `roads.geojson` and `edits.geojson` in QGIS (or any GeoJSON editor) over satellite
+imagery; `terrain_preview.png` is georeferenced for a side-by-side look. Put changes in
+`edits.geojson`, one feature each with an `edit` property; a rebuild never overwrites it (and
+refuses to overwrite a `roads.geojson` edited by hand, unless `--force`):
+
+| `edit` | geometry | effect |
+|---|---|---|
+| `road` | LineString | a road to add; an end within 10 m of a road vertex or line joins it there |
+| `remove` | Point / Polygon | the road node nearest it (within 10 m) / every road node inside is removed (and what that cuts off) |
+| `rendezvous` | Point | the nearest road node (within 30 m) is a rendezvous point whatever the tree cover |
+| `no_rendezvous` | Point / Polygon | that node / the nodes inside are not |
+| `no_target` | Polygon | the target is never there |
+
+`python scripts/build_real_map.py maps/<name> --check` then rewrites `report.md` and `preview.png`:
+road nodes and dead ends (at the map's edge too), what was dropped, the rendezvous points and the
+longest road distance to one, the prior mass within UGV reach, what each edit did (and which
+matched nothing), and warnings.
+
+**What differs from a generated map.**
+
+* **No trees are cleared for rendezvous points** (`base: real` sets `rendezvous_guaranteed_spacing_m: 0`):
+  a forested area may have few, and with `rendezvous_points_only` UAVs can run flat between them.
+  The check warns over 1 km; add `rendezvous` edits where imagery shows open ground (or allow
+  docking anywhere).
+* **The prior's truth is OSM.** With the default `semantic` prior the label masks come from OSM,
+  degraded by the synthetic segmentation error as before, and the target is drawn from the
+  undegraded masks. `prior_model: map` uses the folder's `prior.npy` instead (LMPath / SAM 3,
+  a local model, anything on the grid) while the target is still drawn from the OSM labels, so a
+  prior's real errors cost what they would.
+* **OSM is incomplete and dated**: tracks and parking are often missing, and the true road network
+  is unknown. Synthetic map errors (§1.6) still work on top.
+* Map data © OpenStreetMap contributors, under the ODbL: credit it wherever a map folder or its
+  plots are shared.
+
+On `maps/freiburg_east` (2 km × 2 km: a town in a valley, forest above; 1065 road nodes, 44 km of
+road, 35 rendezvous points), map seed 0: `joint_planner` finds the car in 94 min (61 s wall time),
+the default team in 99 min (7 s).
 
 ## 2. Controllers
 

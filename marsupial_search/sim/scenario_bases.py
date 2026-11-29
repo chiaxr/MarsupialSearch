@@ -8,6 +8,10 @@ fleet (``FleetConfig``): one UGV, ``uav0`` docked on it and ``uav1`` hovering ov
 * ``small`` – 1.5 km x 1.5 km, 1 town, a denser road network for its size. The UGV battery
   (about 80 min of driving) leaves the UAVs three or four sorties each, so depletion is still
   a realistic outcome.
+* ``real`` – a real map (``scenario.map_dir``, a folder from ``scripts/build_real_map.py``), which
+  sets the size and cell size. No trees are cleared to make rendezvous points
+  (``rendezvous_guaranteed_spacing_m: 0``): the map's open ground, and its ``rendezvous`` edits,
+  are all there is. Otherwise the ``ScenarioConfig`` defaults.
 """
 
 from __future__ import annotations
@@ -42,4 +46,8 @@ def small(seed: int = 0) -> ScenarioConfig:
     )
 
 
-SCENARIO_BASES: dict[str, Callable[[int], ScenarioConfig]] = {"large": large, "small": small}
+def real(seed: int = 0) -> ScenarioConfig:
+    return ScenarioConfig(name="real", rendezvous_guaranteed_spacing_m=0.0, seed=seed)
+
+
+SCENARIO_BASES: dict[str, Callable[[int], ScenarioConfig]] = {"large": large, "small": small, "real": real}

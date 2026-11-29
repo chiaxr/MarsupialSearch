@@ -1,0 +1,31 @@
+format: 1
+name: freiburg_east
+projection:
+  lat_0: 47.99
+  lon_0: 7.88
+  false_easting: 1000.0
+  false_northing: 1000.0
+  scale: 1.0
+proj4: +proj=tmerc +lat_0=47.99 +lon_0=7.88 +k=1.0 +x_0=1000.0 +y_0=1000.0 +ellps=WGS84
+  +units=m +no_defs
+cell_m: 25.0
+shape:
+- 80
+- 80
+size_m:
+- 2000.0
+- 2000.0
+bbox_lonlat:
+- 7.866599989288288
+- 47.98100560768465
+- 7.893400010711712
+- 47.99899281554414
+road_options: {}
+roads_sha256: 0aa35ac686684936deafabdbcc4dea32168721e16a1542bd1e0a4bf933011b12
+built:
+  date: '2026-11-29T21:19:27+00:00'
+  osm_timestamp: '2026-11-29T21:14:21Z'
+  overpass_url: https://overpass-api.de/api/interpreter
+  attribution: Map data (c) OpenStreetMap contributors, ODbL 1.0 (openstreetmap.org/copyright)
+  road_lines: 543
+  osm_areas: 3083

@@ -1,5 +1,10 @@
 """Synthetic scenario generator: urban street grids, vegetation, rural roads, highways.
 
+``generate_scenario`` is two halves: ``build_world`` (steps 0-6 below: the ground truth) and
+``assemble_scenario`` (step 7 on: what the robots get, and the target). With
+``ScenarioConfig.map_dir`` the world is a real map read from a folder instead
+(``map_dir.load_world``), and the same second half runs on it.
+
 Terrain has three classes: URBAN, ROAD and VEGETATION (everything else, which the
 UGV cannot drive on). Construction order:
 
@@ -225,7 +230,7 @@ class ScenarioConfig:
     # UAV grid
     uav_grid_spacing_m: Optional[float] = None  # None: √2 · the smallest UAV sensor range, the widest square grid whose footprints leave no gaps
     # prior
-    prior_model: str = "semantic"  # "semantic" (LMPath-style) | "gaussian_mixture"
+    prior_model: str = "semantic"  # "semantic" (LMPath-style) | "gaussian_mixture" | "map" (the map folder's prior.npy)
     target_object: str = "car"  # key into SEMANTIC_LABELS
     # True: the target lies within UGV sensor range of the roads the UGV can reach. False: anywhere the
     # target distribution allows, e.g. in a part of the road network blockages cut off, where only a
@@ -247,9 +252,33 @@ class ScenarioConfig:
     docking: DockingSpec = field(default_factory=DockingSpec)
     seed: int = 0
     target_seed: Optional[int] = None  # defaults to seed + 1
+    # A real map: the folder that ``scripts/build_real_map.py`` wrote (None: a synthetic map). It sets the map's
+    # size and cell size; the seed still draws the map errors, the fleet's start, false alarms and the target.
+    map_dir: Optional[str] = None
 
 
 # Stand-in for LMPath's language-model step: the context labels each object is found in.
+@dataclass
+class World:
+    """A map before it becomes a scenario: the ground truth ``assemble_scenario`` builds the robots' road
+    map, the rendezvous points, the layers, the prior, the fleet and the target on. ``build_world`` makes a
+    synthetic one; ``map_dir.load_world`` reads a real one from a map folder."""
+
+    grid: GridSpec
+    size_m: tuple[float, float]  # the map's extent (the UAV grid spans it)
+    terrain: np.ndarray  # the true terrain (Terrain codes)
+    road: TraversabilityGraph  # the true road network
+    cover: Occlusion  # tree cover and buildings: the rendezvous points, and with ``occlusion`` what hides things
+    rng: np.random.Generator  # the main random stream as the build left it (the prior and the fleet draw from it)
+    cities: list = field(default_factory=list)  # synthetic towns (centre, half size, rotation)
+    labels: dict = field(default_factory=dict)  # more label masks by name (e.g. "parking"), for ``prior_labels``
+    prior: Optional[np.ndarray] = None  # a prior made elsewhere (``prior_model="map"``)
+    no_target: Optional[np.ndarray] = None  # cells the target cannot be in (water, ...): no label or prior there
+    rendezvous_force: Optional[np.ndarray] = None  # (k, 2) road nodes that are rendezvous points whatever the cover
+    rendezvous_ban: Optional[np.ndarray] = None  # (k, 2) road nodes that are not
+    meta: dict = field(default_factory=dict)  # added to the scenario's meta
+
+
 SEMANTIC_LABELS: dict[str, tuple[str, ...]] = {
     "car": ("road", "urban"),
     "building": ("urban",),
@@ -332,6 +361,8 @@ class _RoadBuilder:
 
 
 def generate_scenario(cfg: Optional[ScenarioConfig] = None) -> Scenario:
+    """A scenario: on a synthetic world (``build_world``), or with ``map_dir`` on a real map read from a
+    map folder (``map_dir.load_world``, which also sets the size and cell size from the map)."""
     cfg = cfg or ScenarioConfig()
     for key in ("uav_sensor_ranges", "uav_ground_p_detects", "uav_viewpoints"):
         unknown = set(getattr(cfg.fleet, key)) - set(UAV_IDS)
@@ -343,14 +374,25 @@ def generate_scenario(cfg: Optional[ScenarioConfig] = None) -> Scenario:
     if cfg.occlusion and cfg.target_object not in TARGET_VISIBILITY:
         raise ValueError(f"occlusion: no visibility for target_object {cfg.target_object!r}; "
                          f"known: {sorted(TARGET_VISIBILITY)}")
+    if cfg.map_dir:
+        from .map_dir import load_world
+
+        world, cfg = load_world(cfg)
+    else:
+        world = build_world(cfg)
+    return assemble_scenario(world, cfg)
+
+
+def build_world(cfg: ScenarioConfig) -> World:
+    """Steps 0-6 of the module docstring: a synthetic world (towns, roads, terrain, tree cover)."""
+    if cfg.road_layout not in ("towns", "backbone"):
+        raise ValueError(f"road_layout {cfg.road_layout!r}; choose 'towns' or 'backbone'")
     rng = np.random.default_rng(cfg.seed)
     W, H = cfg.size_m
     grid = GridSpec(origin=(0.0, 0.0), resolution=cfg.cell_m, shape=(int(round(H / cfg.cell_m)), int(round(W / cfg.cell_m))))
     X, Y = grid.cell_centers()
     terrain = np.full(grid.shape, int(Terrain.VEGETATION), dtype=np.int8)
     roads = _RoadBuilder()
-    if cfg.road_layout not in ("towns", "backbone"):
-        raise ValueError(f"road_layout {cfg.road_layout!r}; choose 'towns' or 'backbone'")
 
     # 0. road backbone (its own random stream) ------------------------------
     brng = np.random.default_rng([cfg.seed, 5])
@@ -508,6 +550,15 @@ def generate_scenario(cfg: Optional[ScenarioConfig] = None) -> Scenario:
     # 6. tree cover and buildings (their own random stream: the rest of the map is unchanged); with occlusion,
     # also what hides the target and the roads from the sensors
     cover = _occlusion(cfg, grid, terrain, cities, np.random.default_rng([cfg.seed, 3]))
+    return World(grid=grid, size_m=tuple(cfg.size_m), terrain=terrain, road=road_graph, cover=cover, rng=rng,
+                 cities=cities)
+
+
+def assemble_scenario(world: World, cfg: ScenarioConfig) -> Scenario:
+    """Step 7 on of the module docstring: the robots' road map and its mismatch with the world, the
+    rendezvous points, the layers, the prior, the fleet, false alarms and the target, on a world from
+    ``build_world`` or a map folder."""
+    grid, terrain, road_graph, cover, rng, cities = world.grid, world.terrain, world.road, world.cover, world.rng, world.cities
     occlusion = cover if cfg.occlusion else None
 
     # 7. the road map the robots get (its own random stream: the rest of the map is unchanged)
@@ -534,11 +585,12 @@ def generate_scenario(cfg: Optional[ScenarioConfig] = None) -> Scenario:
     cover = _clear_for_rendezvous(cfg, grid, terrain, cover, true_road)
     occlusion = cover if cfg.occlusion else None
     rendezvous = _rendezvous(cfg, grid, terrain, cover, true_road.positions)
+    rendezvous = _rendezvous_overrides(rendezvous, true_road, world)
     n_mapped = road_graph.n_nodes
     road_graph = road_graph.with_changes(rendezvous=np.flatnonzero(rendezvous[:n_mapped]))
     mismatch = dataclasses.replace(mismatch, rendezvous=tuple(int(n) for n in n_mapped + np.flatnonzero(rendezvous[n_mapped:])))
 
-    uav_graph = _grid_graph(cfg.size_m, uav_grid_spacing(cfg))
+    uav_graph = _grid_graph(world.size_m, uav_grid_spacing(cfg))
 
     # Layers, prior, target -------------------------------------------------
     layer_fractions = np.zeros((N_LAYERS,) + grid.shape)
@@ -553,22 +605,27 @@ def generate_scenario(cfg: Optional[ScenarioConfig] = None) -> Scenario:
         layer_fractions[Layer.GROUND] = np.where(urban, 1.0 - tv.urban_roof - tv.urban_open, occlusion.canopy)
         layer_fractions[Layer.AERIAL] = np.where(urban, tv.urban_roof, 0.0)
 
-    if cfg.prior_model == "semantic":
+    if cfg.prior_model in ("semantic", "map"):
         labels = cfg.prior_labels or SEMANTIC_LABELS[cfg.target_object]
 
         def labelled(terrain_, road_):
-            return np.logical_or.reduce([label_mask(lab, grid, terrain_, road_, cfg.fleet.ugv_sensor_range)
-                                         for lab in labels])
+            out = np.logical_or.reduce([world.labels[lab] if lab in world.labels else
+                                        label_mask(lab, grid, terrain_, road_, cfg.fleet.ugv_sensor_range)
+                                        for lab in labels])
+            return out if world.no_target is None else out & ~world.no_target
 
         truth = labelled(terrain, full_road)
         if not truth.any():
             raise ValueError(f"no cells carry any of the labels {labels} on this map")
-        known = labelled(map_terrain, road_graph) if map_terrain is not terrain else truth  # from the road map
-        prior = _semantic_prior(grid, known, cfg, rng)
+        if cfg.prior_model == "semantic":
+            known = labelled(map_terrain, road_graph) if map_terrain is not terrain else truth  # from the road map
+            prior = _semantic_prior(grid, known, cfg, rng)
+        else:  # a prior made elsewhere (the map folder's prior.npy); the target is still drawn from the true labels
+            prior = _map_prior(world, cfg)
         target_dist = truth.astype(float)  # uniform over true label cells
     elif cfg.prior_model == "gaussian_mixture":
         prior = _gaussian_mixture_prior(grid, map_terrain, cfg, rng)
-        truth, target_dist = None, prior
+        truth, target_dist = None, prior if world.no_target is None else prior * ~world.no_target
     else:
         raise ValueError(f"unknown prior_model {cfg.prior_model!r}")
 
@@ -608,6 +665,7 @@ def generate_scenario(cfg: Optional[ScenarioConfig] = None) -> Scenario:
         "rendezvous_mapped_nodes": int(rendezvous[:n_mapped].sum()),
         "cities": [{k: v for k, v in c.items() if k != "nodes"} for c in cities],
         "terrain_fractions": {t.name.lower(): float((terrain == int(t)).mean()) for t in Terrain},
+        **world.meta,
     }
     return Scenario(
         name=f"{cfg.name}_s{cfg.seed}",
@@ -627,6 +685,30 @@ def generate_scenario(cfg: Optional[ScenarioConfig] = None) -> Scenario:
         occlusion=occlusion,
         false_alarms=false_alarms,
     )
+
+
+def _rendezvous_overrides(rendezvous: np.ndarray, road: TraversabilityGraph, world: World) -> np.ndarray:
+    """``rendezvous`` (per node of ``road``) with the world's forced and banned rendezvous points (by position)."""
+    out = rendezvous.copy()
+    for xy, value in ((world.rendezvous_force, True), (world.rendezvous_ban, False)):
+        if xy is not None and len(xy) and road.n_nodes:
+            d, idx = cKDTree(road.positions).query(np.asarray(xy, dtype=float).reshape(-1, 2))
+            out[idx[d < 1e-3]] = value
+    return out
+
+
+def _map_prior(world: World, cfg: ScenarioConfig) -> np.ndarray:
+    """The world's own prior (``prior_model="map"``), with the uniform floor ``prior_background_weight``,
+    none where the target cannot be, normalised."""
+    if world.prior is None:
+        raise ValueError("prior_model 'map' needs a prior in the map folder (prior.npy)")
+    H = np.clip(np.asarray(world.prior, dtype=float), 0.0, None)
+    if H.shape != world.grid.shape or not H.sum() > 0:
+        raise ValueError(f"the map's prior has shape {H.shape} (the grid is {world.grid.shape}) and mass {H.sum():g}")
+    prior = (1 - cfg.prior_background_weight) * H / H.sum() + cfg.prior_background_weight / H.size
+    if world.no_target is not None:
+        prior = prior * ~world.no_target
+    return prior / prior.sum()
 
 
 def road_node_spacing(cfg: ScenarioConfig) -> float:
