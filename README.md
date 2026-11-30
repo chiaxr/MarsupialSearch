@@ -587,20 +587,26 @@ every prior (`target_label_weights: {parking: 4, road: 1}`: 4 to 1 in an OSM par
 The UGV starts and targets are the same in all three runs (`prior_segmentation_error: 0` keeps the
 random stream the same):
 
-| prior | mass on OSM parking | effective cells (of 6400) | expected time to find [min] |
-|---|---|---|---|
-| OSM labels, exact (`road, urban, parking`, equal weight) | 0.35 | 4667 | 22.8 ± 1.0 |
-| uniform (`priors/uniform.npy`) | 0.25 | 5783 | 29.2 ± 2.4 |
-| qwen3.5-9b, per 100 m patch (`priors/vlm_car.npy`) | 0.27 | 5139 | 33.5 ± 3.3 |
+| prior | mass on OSM parking | effective cells (of 6400) | expected time to find [min] | median | p90 |
+|---|---|---|---|---|---|
+| OSM labels, exact (`road, urban, parking`, equal weight) | 0.35 | 4667 | 22.8 ± 1.0 | 13.6 | 45.5 |
+| uniform (`priors/uniform.npy`) | 0.25 | 5783 | 29.2 ± 2.4 | 18.1 | 50.5 |
+| qwen3.5-9b, per 100 m patch (`priors/vlm_car.npy`) | 0.27 | 5139 | 33.5 ± 3.3 | 22.0 | 61.9 |
+| SAM 3, "parking lot" + "road" (`priors/sam3_car.npy`) | 0.39 | 3416 | 28.7 ± 3.2 | 12.8 | 56.6 |
 
-(88 % of the targets are on OSM parking, which is 23 % of the map.) The model's prior is no better
+(88 % of the targets are on OSM parking, which is 23 % of the map.) The 9B's prior is no better
 informed than uniform (0.27 against 0.25 on parking) but sharper, so it sends the search the wrong
 way. Its likelihood answers follow what it sees (every "high" is a patch with a parking lot in it),
 but it sees parking in 274 of 400 patches: in this area of lots, at 100 m, that singles out little.
 Its errors are partly OSM's: many of its lots are real but untagged, so no target is drawn there.
-Finer patches, or a segmentation prior (SAM 3, `import-prior`), are the next things to try. With the
+SAM 3 (`map_models.py sam3`, 361 windows at 4.6 s each on the M5's GPU, 28 min) draws the lots and
+roads closely (`sam3/*.png`); its parking agrees with OSM's at IoU 0.36 (precision and recall about
+0.5), many of its extra lots being real but untagged, and a few windows over the river return faint
+whole-window masks. It puts more mass on OSM parking than the label prior does and gives the best
+median, but its sharpness costs it a long tail where a target lies where it put little (an untagged
+road edge, a lot it missed), so its mean is level with uniform. With the
 target drawn from the prior's own labels instead (`target_label_weights: null`) the label prior is
-the target distribution itself: 34.6 ± 1.4, uniform 38.3 ± 1.2, the model 43.1 ± 2.6.
+the target distribution itself: 34.6 ± 1.4, uniform 38.3 ± 1.2, the 9B 43.1 ± 2.6.
 
 **What differs from a generated map.**
 
