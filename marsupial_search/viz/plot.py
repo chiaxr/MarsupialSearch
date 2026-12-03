@@ -294,7 +294,8 @@ def plot_result(scenario: Scenario, result: MissionResult, path: Optional[str] =
     fig = plt.figure(figsize=(16, 8.5))
     gs = fig.add_gridspec(3, 2, width_ratios=[1.15, 1])
     ax = fig.add_subplot(gs[:, 0])
-    draw_map(ax, scenario, prior=False)
+    rv = scenario.docking.rendezvous_points_only  # (where the UAVs may land and take off)
+    draw_map(ax, scenario, prior=False, rendezvous=rv)
     docked = MissionResult.MODE_ORDER.index(RobotMode.DOCKED)
     for rid, traj in result.trajectories.items():
         rtype = scenario.robots[rid].robot_type
@@ -307,7 +308,8 @@ def plot_result(scenario: Scenario, result: MissionResult, path: Optional[str] =
             ax.plot(traj[:, 0], traj[:, 1], color=col, lw=2.2, alpha=0.9, zorder=4, label=rid)
         ax.plot(*traj[-1], "o" if rtype == RobotType.UAV else "s", color=col, mec="k", ms=7, zorder=6)
     ax.plot(*scenario.target_xy, "*", color=TARGET_COLOR, ms=18, mec="k", zorder=7)
-    ax.legend(loc="upper right", fontsize=8, ncol=2)
+    ax.legend(handles=ax.get_legend_handles_labels()[0] + (_rendezvous_handles(scenario) if rv else []),
+              loc="upper right", fontsize=8, ncol=2)
     ax.set_title(f"{result.controller_name}: {result.outcome} at t={result.time_s / 60:.1f} min"
                  + (f" by {result.found_by}" if result.found_by else ""))
 
@@ -384,8 +386,9 @@ def animate_result(scenario: Scenario, result: MissionResult, path: str, step_s:
                           bottom=0.08)
     ax, cax, side = fig.add_subplot(gs[0]), fig.add_subplot(gs[1]), fig.add_subplot(gs[3])
 
-    # Map, belief heatmap and colour bar.
-    draw_map(ax, scenario, prior=False)
+    # Map (with the rendezvous points where the UAVs may only land there), belief heatmap and colour bar.
+    rv = scenario.docking.rendezvous_points_only
+    draw_map(ax, scenario, prior=False, rendezvous=rv)
     _, vmin, vmax = _log_mass(snaps[0][1], 3.0)
     img = ax.imshow(_log10(snaps[0][1]), origin="lower", extent=scenario.grid.extent, cmap="magma",
                     vmin=vmin, vmax=vmax, alpha=0.55, zorder=1.5)
@@ -486,6 +489,11 @@ def animate_result(scenario: Scenario, result: MissionResult, path: str, step_s:
             side.plot(0.05, y, "x", ms=6, mew=1.4, color=BLOCKED_COLOR, clip_on=False)
         else:
             side.plot([0.01, 0.09], [y, y], color=UNMAPPED_COLOR, lw=1.2, ls=UNMAPPED_STYLE)
+        side.text(bar_x, y, h.get_label(), fontsize=9, va="center")
+    for h in _rendezvous_handles(scenario) if rv else ():
+        y -= 0.04
+        side.plot(0.05, y, "o", ms=6, mfc=h.get_markerfacecolor(), mec=h.get_markeredgecolor(),
+                  mew=h.get_markeredgewidth(), clip_on=False)
         side.text(bar_x, y, h.get_label(), fontsize=9, va="center")
     for terr in (Terrain.VEGETATION, Terrain.URBAN):
         y -= 0.04
