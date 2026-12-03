@@ -466,6 +466,11 @@ With the near and far scouts on the large maps (rendezvous points thinned to a m
 were no slower (+4 ± 12 min at 1–1.5 km), those at 1.5–4 km took 40–54 min longer, and with a single
 point (gaps of 6–11 km) 5 of 16 missions never found the target in 6 h. No UAV ran flat below 3.6 km.
 
+![Change in time to find, and missions not found or with a UAV run flat, against the longest road distance to a rendezvous point, with the practical (1.45 km) and hard (3.2 km) limits marked](docs/media/rendezvous_gap.svg)
+
+Each mission is paired with the same map and target with every point kept; the means are per bin of
+longest gap (≤ 1, 1–1.5, 1.5–2, 2–3, 3–4 and over 4 km: 22, 30, 16, 28, 12 and 20 missions).
+
 ### 1.7 Real maps
 
 A scenario can run on a real place instead of a generated map: `scenario: {base: real, map_dir:
