@@ -431,8 +431,8 @@ its own, has tree cover over `rendezvous_max_canopy` (0.1) or is in a town (buil
 cover is the generator's, with or without `occlusion` (it then only sets these points; the
 sensors ignore it). Open ground alone leaves some maps with none (every node under trees), so
 the generator then clears the trees round the clearest road node wherever no rendezvous point is
-within half of `rendezvous_guaranteed_spacing_m` (1000 m) by road, until every node outside a town
-has one that close (0: off). Clearing changes the tree cover, and with `occlusion` what the
+within half of `rendezvous_guaranteed_spacing_m` (1000 m) by road, or within the practical reach
+below if that is shorter, until every node outside a town has one that close (0: off). Clearing changes the tree cover, and with `occlusion` what the
 sensors see, only round those nodes. On the large maps about 9–10 % of the nodes are rendezvous
 points, in runs through clearings; the small maps have 5–40. The prior map marks its own (`TraversabilityGraph.rendezvous`); a robot learns
 whether a missing node is one when it looks at it (`TraversabilityUpdate.rendezvous`, kept by
@@ -446,6 +446,25 @@ take-off at the same rendezvous point (a hand-over: the plan offers it as `hando
 search route does not seek them out. With it off, UAVs dock anywhere on the road.
 Plots mark them in orange (hollow on missing roads), and the scenario plot has a tree-cover
 panel with the 0.1 limit dotted.
+
+**How far apart they may be** (`core.rendezvous_reach`; `FleetConfig.rendezvous_reach` with the
+controllers' default reserve and slack). Two limits on $g$, the road distance from a road node to the
+nearest rendezvous point, computed from the robots and the team's settings (closer is never worse):
+
+* *practical*, $g_{soft} = v_{ugv}\,(t_{slack} + rE/p_{idle})$, about 1450 m: a landing falls due
+  wherever the UGV is on its search route, and it drives to the nearest point while the UAV hovers on
+  its landing slack (`rendezvous_slack_s`, 90 s) and its reserve (`uav_reserve_fraction` $r$ of its
+  battery $E$, 200 units, at the hover drain $p_{idle}$ of 1 /s: 200 s). Past it the search slows.
+* *hard*, $g_{hard} = \tfrac12\,(1-r)E/(p_{idle} + e_m v_{uav}) \cdot v_{ugv}$, about 3.2 km: one UAV is
+  always in the air (the dock takes one), and the UGV must get back to a point before it has to land,
+  so it can go at most half that UAV's flight at full speed (less the reserve) from one.
+  `ugv_timed_route` cuts its route there; past it UAVs run flat, or the search stalls.
+
+The generator's guarantee is capped at $g_{soft}$, and the map check (§1.7) warns past each.
+With the near and far scouts on the large maps (rendezvous points thinned to a minimum spacing,
+8 maps × 2 targets per spacing, paired by map and target), maps whose longest gap stayed under 1.5 km
+were no slower (+4 ± 12 min at 1–1.5 km), those at 1.5–4 km took 40–54 min longer, and with a single
+point (gaps of 6–11 km) 5 of 16 missions never found the target in 6 h. No UAV ran flat below 3.6 km.
 
 ### 1.7 Real maps
 
@@ -652,8 +671,8 @@ the target distribution itself: 34.6 ± 1.4, uniform 38.3 ± 1.2, the 9B 43.1 ±
 
 * **No trees are cleared for rendezvous points** (`base: real` sets `rendezvous_guaranteed_spacing_m: 0`):
   a forested area may have few, and with `rendezvous_points_only` UAVs can run flat between them.
-  The check warns over 1 km; add `rendezvous` edits where imagery shows open ground (or allow
-  docking anywhere). With imagery they come from `obstruction.png` (above).
+  The check warns past the practical and the hard reach (§1.6: 1450 m and 3.2 km by default); add
+  `rendezvous` edits where imagery shows open ground (or allow docking anywhere). With imagery they come from `obstruction.png` (above).
 * **The prior's truth is OSM.** With the default `semantic` prior the label masks come from OSM,
   degraded by the synthetic segmentation error as before, and the target is drawn from the
   undegraded masks. `prior_model: map` uses the folder's `prior.npy` instead (LMPath / SAM 3,

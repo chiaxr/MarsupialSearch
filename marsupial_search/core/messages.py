@@ -43,6 +43,32 @@ class EnergySpec:
 
 
 @dataclass(frozen=True)
+class RendezvousReach:
+    """How far by road a road node may lie from the nearest rendezvous point (README §1.6).
+
+    ``soft_m``: a landing falls due wherever the UGV is on its search route, and the UGV drives to the
+    nearest rendezvous point while the UAV hovers on its slack and its reserve. Past this the search
+    slows (the UGV leaves its route for them).
+    ``hard_m``: half a UAV's flight on a full battery less its reserve, flying at full speed, in UGV
+    driving: one UAV is always in the air (the dock takes one), so past this the UGV cannot get out and
+    back before it lands. UAVs run flat, or the UGV keeps turning back and the search stalls."""
+
+    soft_m: float
+    hard_m: float
+
+
+def rendezvous_reach(ugv_speed: float, uav_speed: float, uav_energy: EnergySpec, reserve_fraction: float,
+                     slack_s: float) -> RendezvousReach:
+    """:class:`RendezvousReach` from the robots' speeds, a UAV's battery, the energy it keeps in hand at
+    landing (``reserve_fraction`` of its capacity) and the hover it budgets per landing (``slack_s``)."""
+    e = uav_energy
+    reserve = reserve_fraction * e.capacity
+    hover_s = reserve / e.idle_power if e.idle_power > 0 else np.inf
+    flight_s = (e.capacity - reserve) / (e.idle_power + e.energy_per_m * uav_speed)
+    return RendezvousReach(soft_m=ugv_speed * (slack_s + hover_s), hard_m=ugv_speed * 0.5 * flight_s)
+
+
+@dataclass(frozen=True)
 class SensorSpec:
     """A disk sensor. Each pass over a cell (the cell entering the footprint) is one look, which
     detects a target in layer ``l`` of the cell with probability ``layer_p()[l]``."""

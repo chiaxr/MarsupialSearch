@@ -108,6 +108,7 @@ from marsupial_search.core import (
     RobotType,
     Transmit,
     TraversabilityGraph,
+    rendezvous_reach,
 )
 
 from .common import Lead, bypass, dist, pursuit_path
@@ -373,9 +374,9 @@ class TimedRouteUgv(BookingRobot):
         if not self.setup.docking.rendezvous_points_only or not rv.any() or start + 1 >= len(self.nodes):
             return
         uav = self.setup.robots[self.uavs[0]]
-        e = uav.energy
-        gap = 0.5 * (1.0 - self.cfg.uav_reserve_fraction) * e.capacity / (e.idle_power + e.energy_per_m * uav.speed)
-        gap_m, pos = gap * self.spec.speed, self.road.positions
+        gap_m = rendezvous_reach(self.spec.speed, uav.speed, uav.energy, self.cfg.uav_reserve_fraction,
+                                 self.cfg.rendezvous_slack_s).hard_m
+        pos = self.road.positions
         d = 0.0  # driven since the last rendezvous point up to start
         for k in range(start, 0, -1):
             if rv[self.nodes[k]]:

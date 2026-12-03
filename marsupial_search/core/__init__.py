@@ -21,6 +21,7 @@ from .messages import (
     MissionSetup,
     Observation,
     RadioMessage,
+    RendezvousReach,
     RobotCommands,
     RobotObservation,
     RobotSpec,
@@ -31,6 +32,7 @@ from .messages import (
     Transmit,
     TraversabilityUpdate,
     Undock,
+    rendezvous_reach,
 )
 from .decentralized import DecentralizedTeam, RobotController, RobotControllerFactory
 from .radio import PayloadCodec, PickleCodec

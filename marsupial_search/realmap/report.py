@@ -37,7 +37,7 @@ def map_report(scenario: Scenario) -> tuple[str, list[str]]:
     deg = np.diff(road.csr.indptr)
     border = ((road.positions < g.resolution) | (road.positions > np.array([W, H]) - g.resolution)).any(axis=1)
     gaps = rendezvous_gaps(scenario)
-    half = 500.0
+    reach = cfg.fleet.rendezvous_reach()  # how far from one a node may be (core.rendezvous_reach)
     tf = m["terrain_fractions"]
 
     lines = [f"# Map check: {m.get('map_name', scenario.name)}", ""]
@@ -74,15 +74,22 @@ def map_report(scenario: Scenario) -> tuple[str, list[str]]:
               f"- {n_rv} of the road nodes ({rule})",
               f"- road distance from a node outside towns to the nearest one: median "
               f"{np.median(finite) if len(finite) else float('nan'):.0f} m, longest "
-              f"{gaps.max() if len(gaps) else 0:.0f} m; {int((gaps > half).sum())} nodes over {half:.0f} m, "
-              f"{int(np.isinf(gaps).sum())} with none they can reach", ""]
+              f"{gaps.max() if len(gaps) else 0:.0f} m; {int((gaps > reach.soft_m).sum())} nodes over "
+              f"{reach.soft_m:.0f} m (where the search slows), {int((gaps > reach.hard_m).sum())} over "
+              f"{reach.hard_m:.0f} m (half a UAV's flight), {int(np.isinf(gaps).sum())} with none they can reach",
+              ""]
     if n_rv == 0:
         warn.append("no rendezvous points: with rendezvous_points_only (the default) the UAVs can never dock; "
                     "add `rendezvous` edits, or set docking.rendezvous_points_only: false")
-    elif (gaps > 2 * half).any():
-        warn.append(f"{int((gaps > 2 * half).sum())} road nodes are over {2 * half:.0f} m by road from a rendezvous "
-                    "point: the UAVs may run flat waiting there; add `rendezvous` edits where the imagery shows "
-                    "open ground")
+    elif (gaps > reach.hard_m).any():
+        warn.append(f"{int((gaps > reach.hard_m).sum())} road nodes are over {reach.hard_m:.0f} m by road from a "
+                    "rendezvous point, half a UAV's flight: the UGV cannot search there and get back before a UAV "
+                    "must land, so UAVs run flat or the search stalls; add `rendezvous` edits where the imagery "
+                    "shows open ground")
+    elif (gaps > reach.soft_m).any():
+        warn.append(f"{int((gaps > reach.soft_m).sum())} road nodes are over {reach.soft_m:.0f} m by road from a "
+                    "rendezvous point (the UGV's drive while a UAV hovers on its landing slack and reserve): the "
+                    "search slows there; add `rendezvous` edits where the imagery shows open ground")
     lines += ["## Prior and target", "",
               f"- prior: {cfg.prior_model}"
               + (f", labels {list(cfg.prior_labels or ())}" if cfg.prior_labels else f", object '{cfg.target_object}'"),

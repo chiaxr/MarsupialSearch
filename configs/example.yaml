@@ -246,7 +246,7 @@ scenario:
   # the mapped ones are marked on the robots' map, a missing one's is learnt when a robot looks at it)
   rendezvous_clearance_m: 25.0       # no cell within this of the node (nor its own) may have ...
   rendezvous_max_canopy: 0.1         # ... tree cover over this, or be in a town (buildings)
-  rendezvous_guaranteed_spacing_m: 1000.0  # > 0: trees cleared round road nodes so no node outside a town is over half this by road from one
+  rendezvous_guaranteed_spacing_m: 1000.0  # > 0: trees cleared round road nodes so no node outside a town is over half this by road from one (nor over the practical reach, README §1.6)
   # false alarms (sim.false_alarms): what a UAV flying high mistakes for the target (never a ground look)
   false_alarms: false                # false: a UAV sights only the target, exactly where it is
   clutter_per_km2: 0.5               # transient false sightings per km² per look ...

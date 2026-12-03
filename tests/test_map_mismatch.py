@@ -343,6 +343,26 @@ def test_trees_are_cleared_so_every_road_node_has_a_rendezvous_point_near_it(see
     assert np.array_equal(g.positions, bare.true_road(blocked=False).positions)
 
 
+def test_tree_clearing_never_leaves_a_node_past_the_practical_reach():
+    """The guarantee is the smaller of half the spacing and FleetConfig.rendezvous_reach().soft_m (a slow
+    UGV here, so the reach binds on the small map)."""
+    from scipy.sparse.csgraph import dijkstra
+    from marsupial_search.sim.generator import FleetConfig
+    cfg = small(2)
+    cfg = dataclasses.replace(cfg, rendezvous_guaranteed_spacing_m=10_000.0,
+                              fleet=dataclasses.replace(cfg.fleet, ugv_speed=1.0))
+    reach = cfg.fleet.rendezvous_reach().soft_m
+    assert reach == pytest.approx(290.0) and reach < cfg.rendezvous_guaranteed_spacing_m / 2
+    sc = generate_scenario(cfg)
+    g = sc.true_road(blocked=False)
+    d = dijkstra(g.csr, directed=False, indices=np.flatnonzero(g.rendezvous), min_only=True)
+    X, Y = sc.grid.cell_centers()
+    town = (sc.terrain == int(Terrain.URBAN)).ravel()
+    near_town = np.array([town[js].any() for js in cKDTree(np.c_[X.ravel(), Y.ravel()]).query_ball_point(
+        g.positions, cfg.rendezvous_clearance_m)])
+    assert 0 < d[~near_town].max() <= reach + 1e-6
+
+
 @pytest.fixture(scope="module")
 def mismatch_scenario():
     return generate_scenario(dataclasses.replace(small(5), road_unmapped_fraction=0.1, road_blocked_fraction=0.05))

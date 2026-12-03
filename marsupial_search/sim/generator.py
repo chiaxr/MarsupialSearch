@@ -39,7 +39,8 @@ UGV cannot drive on). Construction order:
    undock: no cell within ``rendezvous_clearance_m`` (nor the node's own) has tree cover over
    ``rendezvous_max_canopy`` or is in a town (buildings). Where those are too far apart
    (``rendezvous_guaranteed_spacing_m``), the trees round the clearest road node are cleared to
-   make another, so every road node outside a town has one within half that by road (the tree
+   make another, so every road node outside a town has one within half that by road, and never
+   farther than the fleet's practical reach (``FleetConfig.rendezvous_reach``; the tree
    cover, and with ``occlusion`` what the sensors see, change only there). The mapped ones are marked in the
    prior map (``TraversabilityGraph.rendezvous``); a robot learns a missing one's when it looks
    at it (``MapMismatch.rendezvous``, ``TraversabilityUpdate.rendezvous``).
@@ -104,9 +105,12 @@ from marsupial_search.core import (
     RobotType,
     SensorSpec,
     SightingScores,
+    RendezvousReach,
     Terrain,
     TraversabilityGraph,
+    rendezvous_reach,
 )
+from marsupial_search.controllers.sortie_planner import SortieConfig
 
 from .false_alarms import FalseAlarms
 from .scenario import MapMismatch, RobotInit, Scenario
@@ -149,6 +153,13 @@ class FleetConfig:
 
     def uav_viewpoint(self, rid: str) -> str:
         return self.uav_viewpoints.get(rid, AIR)
+
+    def rendezvous_reach(self) -> RendezvousReach:
+        """How far by road a road node may lie from a rendezvous point (``core.rendezvous_reach``), with
+        the controllers' default reserve and landing slack (``SortieConfig``: a map does not know its team)."""
+        c = SortieConfig()
+        return rendezvous_reach(self.ugv_speed, self.uav_speed, self.uav_energy, c.uav_reserve_fraction,
+                                c.rendezvous_slack_s)
 
 
 @dataclass
@@ -212,7 +223,8 @@ class ScenarioConfig:
     rendezvous_clearance_m: float = 25.0  # no cell within this of the node (nor its own) may have ...
     rendezvous_max_canopy: float = 0.1  # ... tree cover over this, or be in a town (buildings)
     # > 0: where open ground is too far apart, clear the trees round road nodes to make more: no road node outside
-    # a town is then more than half this by road from a rendezvous point (along a road, one at least this often)
+    # a town is then more than half this by road from a rendezvous point (along a road, one at least this often),
+    # nor more than the fleet's practical reach (FleetConfig.rendezvous_reach().soft_m, 1450 m by default)
     rendezvous_guaranteed_spacing_m: float = 1000.0
     # false alarms (sim.false_alarms): what a UAV flying high mistakes for the target (never a ground look)
     false_alarms: bool = False  # False: a UAV sights only the target, exactly where it is
@@ -1203,10 +1215,11 @@ def _clear_for_rendezvous(cfg: ScenarioConfig, grid: GridSpec, terrain: np.ndarr
                           road: TraversabilityGraph) -> Occlusion:
     """``cover`` with the trees cleared round road nodes (``rendezvous_clearance_m``, its own cell too),
     so that every road node outside a town is within half of ``rendezvous_guaranteed_spacing_m``
-    by road of a rendezvous point (``_rendezvous``). Greedy: the road node farthest from one
+    by road of a rendezvous point (``_rendezvous``), and never farther than the team's practical reach
+    (``FleetConfig.rendezvous_reach().soft_m``). Greedy: the road node farthest from one
     gets the clearest node (least tree cover round it; then the nearest) within that of it,
     leaving out nodes with a town cell round them. Unchanged if the spacing is 0 or already kept."""
-    half = cfg.rendezvous_guaranteed_spacing_m / 2.0
+    half = min(cfg.rendezvous_guaranteed_spacing_m / 2.0, cfg.fleet.rendezvous_reach().soft_m)
     if half <= 0 or road.n_nodes == 0:
         return cover
     X, Y = grid.cell_centers()

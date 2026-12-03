@@ -251,3 +251,15 @@ def test_the_ugv_route_keeps_a_rendezvous_point_in_reach_of_the_uavs():
             continue
         # on to node 15 (750 m), then back the shortest way to node 0
         assert ugv.nodes == list(range(16)) + list(range(14, -1, -1))
+
+
+def test_rendezvous_reach_follows_the_speeds_and_battery():
+    from marsupial_search.core import EnergySpec, rendezvous_reach
+    e = EnergySpec(capacity=2000, idle_power=1.0, energy_per_m=0.04)
+    r = rendezvous_reach(5.0, 10.0, e, reserve_fraction=0.1, slack_s=90.0)
+    assert r.soft_m == pytest.approx(5.0 * (90 + 200))  # the UGV's drive while the UAV hovers on slack + reserve
+    assert r.hard_m == pytest.approx(0.5 * 1800 / 1.4 * 5.0)  # half the flight at full speed, less the reserve
+    big = rendezvous_reach(5.0, 10.0, dataclasses.replace(e, capacity=4000), 0.1, 90.0)
+    assert big.hard_m == pytest.approx(2 * r.hard_m) and big.soft_m > r.soft_m
+    assert rendezvous_reach(10.0, 10.0, e, 0.1, 90.0).hard_m == pytest.approx(2 * r.hard_m)
+    assert rendezvous_reach(5.0, 10.0, e, 0.0, 0.0).soft_m == 0.0
