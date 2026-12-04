@@ -576,23 +576,32 @@ and use as model input:
 | `usgs_naip_plus` | United States (USGS The National Map: NAIP + city orthoimagery) | 0.15–1 m (Philadelphia about 0.3 m) | R, G, B, NIR | public domain |
 | `nrw_dop` | North Rhine-Westphalia, Germany | 0.1–0.2 m | RGB, colour infrared | dl-de/zero-2-0 |
 
+An ArcGIS export keeps its pixels square in the request's units, here degrees: asked for a box with
+pixels square in metres, it grows the box round its centre and returns an image squashed north–south
+(30 % at 40° N, so things sit up to 12 m off on a 250 m map, more on a 2 km one). The requests now ask
+for square degree pixels (`tests/test_imagery.py` fakes such a server). The `philly_*` maps are
+rebuilt with it; their rendezvous counts and tree cover below are the rebuilt ones. Still measured on
+the squashed imagery, and due to be redone: the local models' answers and priors on them (`vlm/`,
+`sam3/`, `suggestions.geojson`, `priors/vlm_car.npy`, `priors/sam3_car.npy`), so the model findings
+and the Navy Yard prior table below, and the Center City mission times.
+
 Other sources: `type: wms | arcgis | xyz` with a `url` (`imagery.py` documents the keys). Scenario and
 mission plots (`plot_scenario`, `plot_result`, the check's `preview.png`) draw the image under the roads
 in place of the terrain colours.
 `canopy_source: imagery` (or `max`, with OSM) takes the tree cover from the image instead of the OSM
 tree tags (`realmap/canopy.py`: NDVI, or excess green without NIR, then texture to tell crowns from
 lawns). Both are kept in `layers.npz` (`canopy_osm`, `canopy_imagery`). On `maps/philly_wissahickon`
-the two agree in OSM's forest (0.72 each), but outside it the imagery finds 0.58 where OSM has 0.04:
-OSM tags woods, not yard and street trees. Texture tells crowns from lawns only so far (OSM parks
-and fields: 0.39, many of them wooded).
+the two are close in OSM's forest (imagery 0.79, OSM 0.72), but outside it the imagery finds 0.47 where
+OSM has 0.04: OSM tags woods, not yard and street trees. Texture tells crowns from lawns only so far
+(cells OSM labels park or farmland, outside towns: 0.42, many of them wooded).
 
 **Rendezvous points from the imagery.** With imagery the build also writes `obstruction.png` (1 m:
 tree crowns from the imagery, building footprints from OSM), and a road node is a rendezvous point
 when at most 5 % of the ground within 8 m of it is obstructed (`landing` in `area.yaml`; not in towns
 unless `in_towns: true`). This replaces the generator's cell rule (no 25 m cell within 25 m over 10 %
 tree cover), which suits its smooth synthetic canopy but on real imagery rules out nearly every
-street with trees along it (0 rendezvous points on `philly_wissahickon`, against 13 with the new rule,
-all on open road or parking when checked by eye). Edits still win.
+street with trees along it (0 rendezvous points on `philly_wissahickon`, against 35 with the new rule).
+Edits still win.
 
 **Local models** (`realmap/vlm.py`, `scripts/map_models.py`), over any OpenAI-compatible server with a
 vision model (LM Studio: `lms server start`, `lms load qwen/qwen3.5-9b`). Every answer is cached in
@@ -645,7 +654,8 @@ tag (or covers under the label's 30 % of a cell), the rest driveways. Water had 
 the default; larger models that fit 32 GB (e.g. Qwen3.5-35B-A3B, about 20 GB at 4 bits; Gemma 4
 26B-A4B, about 15 GB) are untested here: run `benchmark` with them before trusting their answers.
 
-Does the model prior help? On `philly_navy_yard` (2 × 2 km, NAIP), the default team looking for a car,
+Does the model prior help? (Measured before the imagery fix: the model priors saw squashed imagery and
+the map had 755 rendezvous points, 1013 now.) On `philly_navy_yard` (2 × 2 km, NAIP), the default team looking for a car,
 8 seeds × 2 targets, all found (`configs/real_philly_navy_yard*.yaml`). The car is drawn apart from
 every prior (`target_label_weights: {parking: 4, road: 1}`: 4 to 1 in an OSM parking lot over a road).
 The UGV starts and targets are the same in all three runs (`prior_segmentation_error: 0` keeps the
@@ -688,7 +698,8 @@ the target distribution itself: 34.6 ± 1.4, uniform 38.3 ± 1.2, the 9B 43.1 ±
   (`{label: weight}`) draws it apart from the prior, e.g. a car mostly in parking lots, to compare
   priors fairly.
 * **Dense maps.** `philly_center_city` has 2631 road nodes (2 × 2 km). With towns closed to landing
-  (`in_towns: false`, the default) it has only 15 rendezvous points, mostly in parks at the edges.
+  (`in_towns: false`, the default) it has only 46 rendezvous points (15 on the squashed imagery the
+  results below were measured on, before the imagery fix above).
   `joint_planner` lands UAVs only at rendezvous points, including sorties still open when the plan
   ends (every route ends at one), and when the route passes none near the time a UAV must land,
   the greedy plans leave the route to reach the nearest one in time (`_rv_detour`). Over map seeds
@@ -696,7 +707,7 @@ the target distribution itself: 34.6 ± 1.4, uniform 38.3 ± 1.2, the 9B 43.1 ±
   this change it took 55.0 ± 18.2 min, with 10 UAVs run flat. Docking anywhere takes 37.8 ± 12.7 min
   and the default team 51.7 ± 18.8. The default team takes about 4 ms per step there, `joint_planner`
   11–18 ms (2.2 s at most, about the same as with docking anywhere). Allowing town streets
-  (`landing: {in_towns: true}`) gives 1066 rendezvous points.
+  (`landing: {in_towns: true}`) gives 1144 rendezvous points.
 * **OSM is incomplete and dated**: tracks and parking are often missing, and the true road network
   is unknown. Synthetic map errors (§1.6) still work on top.
 * Map data © OpenStreetMap contributors, under the ODbL: credit it wherever a map folder or its
@@ -705,6 +716,22 @@ the target distribution itself: 34.6 ± 1.4, uniform 38.3 ± 1.2, the 9B 43.1 ±
 On `maps/freiburg_east` (2 km × 2 km: a town in a valley, forest above; 1065 road nodes, 44 km of
 road, 35 rendezvous points), map seed 0: `joint_planner` finds the car in 94 min (61 s wall time),
 the default team in 99 min (7 s).
+
+**A traversability graph instead of OSM roads.** `maps/pennovation` (225 m × 250 m, Pennovation in
+Philadelphia; `configs/real_pennovation.yaml`) came with a waypoint graph, a red-car heat map and
+imagery made elsewhere (`waypoints.json`, `prior.jpg`, `composed_tiles.jpg`), georeferenced by the
+waypoints' own pixel and lon/lat pairs. The graph covered only the hot parts of the heat map, some of
+it on roofs. `graph/build_graph.py` fills it in and writes it as the folder's `roads.geojson`, one
+line per edge (`road_options: {merge_m: 0.5}` keeps its 4–16 m edges): traversable ground is the
+supplied mask plus ground that looks paved, minus OSM buildings, one roof OSM lacks and the areas a
+review ruled out (the arterial roads at the edges); the supplied generator's coverage rule adds nodes
+where ground is left uncovered, edges follow paths on the ground, hand-traced mowed tracks and the
+review's connections join the meadow, and separate parts are joined along their cheapest path. 513
+road nodes (325 supplied, the rest added), 172 rendezvous points (8 m clear); the prior imports with
+a world file (`priors/red_car.npy`). The fleet is scaled to the site: a UGV that sees 4.7 m (the supplied
+graph's coverage radius) at 1.5 m/s, UAVs that see 10 m at 5 m/s for about 15 minutes. Over 8 map
+seeds × 2 targets both teams find the car every time, in 3.3 ± 0.2 min (median 2.8–3.1), each UAV
+flying about one sortie.
 
 ## 2. Controllers
 

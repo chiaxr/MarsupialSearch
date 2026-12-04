@@ -112,8 +112,17 @@ def _mosaic_lonlat(cfg: dict, layer: str, box, res_m: float, cache: Path) -> tup
     lat_c = math.radians((s + n) / 2)
     m_per_deg_lat = 111_132.954 - 559.822 * math.cos(2 * lat_c)
     m_per_deg_lon = 111_412.84 * math.cos(lat_c)
-    nx = int(math.ceil((e - w) * m_per_deg_lon / res_m))
-    ny = int(math.ceil((n - s) * m_per_deg_lat / res_m))
+    if cfg["type"] == "arcgis":
+        # An ArcGIS export keeps its pixels square in the request's units (here degrees): given a box and a
+        # size whose pixels are not, it grows the box round its centre to fit and says so only with f=json, so
+        # an image with square metre pixels comes back squashed north-south. Ask for square degree pixels (the
+        # latitude's metres; finer in longitude) over a box grown to whole pixels.
+        d = res_m / m_per_deg_lat
+        nx, ny = int(math.ceil((e - w) / d)), int(math.ceil((n - s) / d))
+        e, s = w + nx * d, n - ny * d
+    else:  # WMS 1.1.1 stretches the image to the box
+        nx = int(math.ceil((e - w) * m_per_deg_lon / res_m))
+        ny = int(math.ceil((n - s) * m_per_deg_lat / res_m))
     dlon, dlat = (e - w) / nx, (n - s) / ny
     out = np.zeros((ny, nx, 3), dtype=np.uint8)
     step = int(cfg["max_px"])

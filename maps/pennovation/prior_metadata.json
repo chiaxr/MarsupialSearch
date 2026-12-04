@@ -1,0 +1,34 @@
+{
+    "image_gps": {
+        "lat": 39.9398765213586,
+        "lon": -75.20030120875954
+    },
+    "area_dimensions": {
+        "x": 225.26739910734517,
+        "y": 251.46063300023064
+    },
+    "sim_data": {
+        "x1": 0.0,
+        "y1": 0.0,
+        "x2": 0.0,
+        "y2": 0.0
+    },
+    "plan_location": "/home/jonathan/git/air_ground_prior/inputs/pennovation/pennovation.plan",
+    "mask_location": "/tmp/air_ground/mask.jpg",
+    "overlay_location": "/tmp/air_ground/original_masked.jpg",
+    "target_objects": [
+        "red car",
+        "parking lot",
+        "driveway",
+        "street",
+        "residential area",
+        "shopping center",
+        "gas station",
+        "park",
+        "school",
+        "roadside",
+        "commercial area"
+    ],
+    "heatmap_kind": "search_prior",
+    "target_description": "red car"
+}

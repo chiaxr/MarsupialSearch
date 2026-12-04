@@ -14,8 +14,8 @@ OSM lines by `highway` (before clipping): service 504, primary 58, residential 4
 
 ## Rendezvous points
 
-- 755 of the road nodes (from the imagery: no more than 5% tree crowns or buildings within 8 m, not in towns)
-- road distance from a node outside towns to the nearest one: median 0 m, longest 628 m; 7 nodes over 500 m, 0 with none they can reach
+- 1013 of the road nodes (from the imagery: no more than 5% tree crowns or buildings within 8 m, not in towns)
+- road distance from a node outside towns to the nearest one: median 0 m, longest 298 m; 0 nodes over 1450 m (where the search slows), 0 over 3214 m (half a UAV's flight), 0 with none they can reach
 
 ## Prior and target
 
@@ -26,7 +26,7 @@ OSM lines by `highway` (before clipping): service 504, primary 58, residential 4
 
 ## Tree cover: imagery and OSM
 
-- in OSM forest: imagery nan, OSM nan; elsewhere outside towns: imagery 0.16, OSM 0.07
+- in OSM forest: imagery nan, OSM nan; elsewhere outside towns: imagery 0.17, OSM 0.07
 - in use: max
 
 ## Edits (edits.geojson)

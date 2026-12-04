@@ -14,8 +14,8 @@ OSM lines by `highway` (before clipping): service 394, residential 150, primary 
 
 ## Rendezvous points
 
-- 13 of the road nodes (from the imagery: no more than 5% tree crowns or buildings within 8 m, not in towns)
-- road distance from a node outside towns to the nearest one: median 382 m, longest 1897 m; 123 nodes over 500 m, 0 with none they can reach
+- 35 of the road nodes (from the imagery: no more than 5% tree crowns or buildings within 8 m, not in towns)
+- road distance from a node outside towns to the nearest one: median 158 m, longest 1107 m; 0 nodes over 1450 m (where the search slows), 0 over 3214 m (half a UAV's flight), 0 with none they can reach
 
 ## Prior and target
 
@@ -26,7 +26,7 @@ OSM lines by `highway` (before clipping): service 394, residential 150, primary 
 
 ## Tree cover: imagery and OSM
 
-- in OSM forest: imagery 0.72, OSM 0.72; elsewhere outside towns: imagery 0.58, OSM 0.04
+- in OSM forest: imagery 0.79, OSM 0.72; elsewhere outside towns: imagery 0.47, OSM 0.04
 - in use: max
 
 ## Edits (edits.geojson)
@@ -35,4 +35,4 @@ OSM lines by `highway` (before clipping): service 394, residential 150, primary 
 
 ## Warnings
 
-- 68 road nodes are over 1000 m by road from a rendezvous point: the UAVs may run flat waiting there; add `rendezvous` edits where the imagery shows open ground
+- none

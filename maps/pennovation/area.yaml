@@ -1,0 +1,13 @@
+name: pennovation
+# The extent of the supplied imagery and prior (composed_tiles.jpg / prior.jpg: 225 m x 251 m)
+bbox: [-75.20030056, 39.93987602, -75.19766123, 39.9421349]   # west, south, east, north
+cell_m: 2.5
+# A campus of low buildings and open lots: a cell is urban only when mostly under a building footprint,
+# so the lots and streets stay in the open for the UAVs.
+urban: {building_fraction: 0.5, smoothing_m: 2.5, min_cells: 2}
+imagery: {preset: usgs_naip_plus}
+canopy_source: max
+# a UAV docking on the UGV: open sky within 8 m; the whole site counts as a town at this cell size
+landing: {radius_m: 8.0, max_obstructed: 0.05, in_towns: true}
+# roads.geojson is the traversability graph (graph/), not OSM: its edges are 4 to 16 m, so none is contracted
+road_options: {merge_m: 0.5}

@@ -1,0 +1,1 @@
+{"type":"FeatureCollection","features":[{"type":"Feature","properties":{"edit":"obstruction","obstructed":true,"note":"roof missing from OSM (graph/build_graph.py UNMAPPED_ROOFS)"},"geometry":{"type":"Polygon","coordinates":[[[-75.20023362,39.94213491],[-75.19989233,39.94213491],[-75.19989902,39.94196557],[-75.20022693,39.94200149],[-75.20023362,39.94213491]]]}}]}

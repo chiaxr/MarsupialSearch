@@ -1,0 +1,46 @@
+format: 1
+name: pennovation
+projection:
+  lat_0: 39.94100546
+  lon_0: -75.198980895
+  false_easting: 113.75
+  false_northing: 126.25
+  scale: 1.0
+proj4: +proj=tmerc +lat_0=39.94100546 +lon_0=-75.198980895 +k=1.0 +x_0=113.75 +y_0=126.25
+  +ellps=WGS84 +units=m +no_defs
+cell_m: 2.5
+shape:
+- 101
+- 91
+size_m:
+- 227.5
+- 252.5
+bbox_lonlat:
+- -75.2003118354155
+- 39.93986840799299
+- -75.1976499545845
+- 39.942142496462004
+road_options:
+  merge_m: 0.5
+roads_sha256: e295ac0a13dfbf4bfe86eef993f3cc71f8a0b7a724f40a061af9757e2cad26c8
+built:
+  date: '2026-12-04T20:30:56+00:00'
+  osm_timestamp: '2026-12-04T20:19:21Z'
+  overpass_url: https://overpass-api.de/api/interpreter
+  attribution: Map data (c) OpenStreetMap contributors, ODbL 1.0 (openstreetmap.org/copyright)
+  road_lines: 36
+  osm_areas: 20
+imagery:
+  source: https://imagery.nationalmap.gov/arcgis/rest/services/USGSNAIPPlus/ImageServer
+  resolution_m: 0.5
+  nir: true
+  obstruction_m: 1.0
+  landing:
+    radius_m: 8.0
+    max_obstructed: 0.05
+    in_towns: true
+  attribution: 'USGS, USDA: The National Map, NAIP Plus orthoimagery (public domain)'
+  canopy_source: max
+roads_source: 'graph/build_graph.py: the supplied traversability waypoints (waypoints.json),
+  filled in and connected; not OSM roads. roads_sha256 is the OSM build''s, so a rebuild
+  refuses to overwrite it'

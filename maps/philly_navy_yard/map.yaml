@@ -23,7 +23,7 @@ bbox_lonlat:
 road_options: {}
 roads_sha256: f05d7ecc05b7211f1bccc612625d781d73ab7d5443d7170aebe424cf8dcc3c0d
 built:
-  date: '2026-11-29T21:48:43+00:00'
+  date: '2026-12-04T22:47:20+00:00'
   osm_timestamp: '2026-11-29T21:33:38Z'
   overpass_url: https://overpass-api.de/api/interpreter
   attribution: Map data (c) OpenStreetMap contributors, ODbL 1.0 (openstreetmap.org/copyright)
