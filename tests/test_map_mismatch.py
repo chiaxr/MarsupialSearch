@@ -453,6 +453,21 @@ def test_a_landing_on_a_blocked_node_moves_to_where_the_uav_is_met(radio_m):
     assert arr[b["off_idx"]] >= b["t_ready"] and arr[b["off_idx"] - 1] < b["t_ready"]
 
 
+def test_a_re_route_drops_emptied_stops_past_the_routes_end():
+    # A stop emptied (its landing moved or cancelled) stays in ``stops`` as an empty list, and
+    # _replan_tail, which keeps the route only up to the last stop that is not empty, may cut the
+    # route before it. A re-route then looked it up past the end of the route (large_car_mismatch
+    # with 5 % blocked, near/far scouts, map 3: IndexError).
+    ugv, s = _ugv_on(range(20), 1000.0)
+    b = _book(ugv, s, 10, float(ugv._times(s, 0.0)[10]), slack_s=200.0)
+    ugv.stops[40] = []
+    ugv.roads.add(blocked=[5])
+    ugv._check_map(s, 1.0)
+    assert max(ugv.stops) < len(ugv.nodes) and all(ugv.stops.values())
+    assert not ugv.road.blocked[b["land_node"]]
+    _check_stops(ugv)
+
+
 def test_a_landing_the_uav_cannot_wait_for_moves_to_where_the_ugv_meets_it_in_time():
     # The route drives to the end of the road and back; the UAV waits at node 5 long before the
     # UGV gets back there, and cannot hover that long.

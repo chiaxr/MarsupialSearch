@@ -473,7 +473,8 @@ class TimedRouteUgv(BookingRobot):
         self.nodes = self.nodes[:head] + tail
         stops = {}
         for i, sts in sorted(self.stops.items()):
-            stops.setdefault(int(before[i]), []).extend(sts)
+            if sts:  # (an emptied one may lie past the route's end: _replan_tail cuts after the last that is not)
+                stops.setdefault(int(before[i]), []).extend(sts)
         self.stops = stops
         takeoffs = {st["uav"]: i for i, sts in self.stops.items() for st in sts if st["kind"] == TAKEOFF}
         for b in self.bookings.values():  # their landings keep their nodes (unless blocked), but may come later
