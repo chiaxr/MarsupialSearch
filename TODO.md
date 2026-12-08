@@ -20,8 +20,8 @@ map tools, perception, localisation, the dock, the radio) and the controller typ
 import it, and it must not import `sim`, `viz` or `realmap`.
 
 - [ ] **Input types** (what collaborators supply, matching interfaces.md §1):
-  - `OcclusionMap`: `degree` `(H, W)` float in $[0, 1]$, `occluder` `(H, W)` enum
-    `OccluderType {TREE, BUILDING, OTHER}`. Put the enum in `core/types.py` next to `Layer`.
+  - `OcclusionMap`: `degree` `(H, W)` float in $[0, 1]$, `occlusion_type` `(H, W)` enum
+    `OcclusionType {TREE, BUILDING, OTHER}`. Put the enum in `core/types.py` next to `Layer`.
   - `VisibilitySplit`: per target class and occluder type, `(ground, air, both)` summing to 1.
     Validate the sum on construction.
   - `TargetClassSpec`: name, `air_p`, `ground_p`, the split per occluder type. Today these live in
@@ -44,7 +44,7 @@ import it, and it must not import `sim`, `viz` or `realmap`.
   Keep them free of ROS: plain functions on plain types, with a thin ROS node elsewhere calling
   them.
 - [ ] **Message schemas for the online reports** (interfaces.md §2.1, `occlusion`): `OcclusionReport` (query:
-  position or window, robot pose and viewpoint; per cell `degree`, `occluder`, `valid`),
+  position or window, robot pose and viewpoint; per cell `degree`, `occlusion_type`, `valid`),
   plus whatever the target detector and road checker return.
 - [ ] **Radio payloads.** `core/radio.py` ships `PickleCodec`, which is unsafe across machines and
   unversioned. Define schemas for the topics the policies use (`"status"`, `"book"`, `"sync"` in
@@ -69,8 +69,8 @@ import it, and it must not import `sim`, `viz` or `realmap`.
 - [ ] Implement `OTHER` (no code handles it yet): permanent like `TREE`; from the air, nothing
   beneath it; from the ground, no loss ($v_{\text{ground}} = 1$).
 - [ ] Map folders (`sim/map_dir.py`, `layers.npz` holds `canopy` and `canyon`): convert on load, or
-  store `degree` and `occluder` directly. Decide how the `canopy` edit (`map_dir.py:52`) maps
-  onto the new layers, and whether to add an `occluder` edit.
+  store `degree` and `occlusion_type` directly. Decide how the `canopy` edit (`map_dir.py:52`) maps
+  onto the new layers, and whether to add an `occlusion_type` edit.
 - [ ] The map builder UI (`realmap/ui/`) draws tree cover; show the occlusion map instead.
 
 ## 3. Move the builders into `core` (or the interface package)
@@ -139,7 +139,7 @@ a deployment knows what it is running with.
   config and calibrate it: the $\hat o$ above which the VLM cannot reliably judge a blockage. The
   adapter also re-sends `hidden` per look, so the VLM need not track changes.
 - [ ] **Running occlusion map** (interfaces.md §5, "Occlusion reports act per look"). The adapter
-  keeps a copy of the prior occlusion map and overwrites a cell's `degree` and `occluder` with each
+  keeps a copy of the prior occlusion map and overwrites a cell's `degree` and `occlusion_type` with each
   valid report. The fallbacks above (no report, `valid` false, `hidden` without a report) then
   read this map instead of the prior, so a look without a report benefits from earlier ones.
   Decide:
@@ -203,7 +203,7 @@ a deployment knows what it is running with.
 
 - [ ] **Equivalence test** for the new builders against today's code. On generated small maps with
   `occlusion: true`, for `hiker` and `car` and a few seeds: convert canopy, canyon and the town mask
-  to (`degree`, `occluder`), build `layer_fractions`, every robot's `detection` and road
+  to (`degree`, `occlusion_type`), build `layer_fractions`, every robot's `detection` and road
   visibility with the new code, and compare with `Scenario.layer_fractions`,
   `visibility.detection_map` and `visibility.road_detection_map` (`np.allclose`). This was checked
   by hand on 2026-12-08 (small maps, seeds 0 and 3, no false alarms) and matched exactly.
