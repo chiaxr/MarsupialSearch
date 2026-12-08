@@ -580,10 +580,8 @@ An ArcGIS export keeps its pixels square in the request's units, here degrees: a
 pixels square in metres, it grows the box round its centre and returns an image squashed north–south
 (30 % at 40° N, so things sit up to 12 m off on a 250 m map, more on a 2 km one). The requests now ask
 for square degree pixels (`tests/test_imagery.py` fakes such a server). The `philly_*` maps are
-rebuilt with it; their rendezvous counts and tree cover below are the rebuilt ones. Still measured on
-the squashed imagery, and due to be redone: the local models' answers and priors on them (`vlm/`,
-`sam3/`, `suggestions.geojson`, `priors/vlm_car.npy`, `priors/sam3_car.npy`), so the model findings
-and the Navy Yard prior table below, and the Center City mission times.
+rebuilt with it, and their numbers below (rendezvous points, tree cover, the local models' answers and
+priors, the mission times) are measured on the rebuilt imagery.
 
 Other sources: `type: wms | arcgis | xyz` with a `url` (`imagery.py` documents the keys). Scenario and
 mission plots (`plot_scenario`, `plot_result`, the check's `preview.png`) draw the image under the roads
@@ -612,22 +610,25 @@ vision model (LM Studio: `lms server start`, `lms load qwen/qwen3.5-9b`). Every 
   **suggestions** (`suggestions.geojson`, `rendezvous` / `no_rendezvous` edits; every answer in
   `vlm/rendezvous.geojson`). Review them in QGIS; `accept` moves them into `edits.geojson`.
   Nothing changes the map before that. **The small models are not reliable at this**: on
-  `philly_wissahickon` qwen3.5-9b called nodes under full canopy open, and asked for the share of the
-  circle under crowns it answered under 10 % for 43 of 58 nodes where the imagery finds 2
-  (correlation 0.56; qwen3.5-4b: none). Prefer the obstruction rule above; treat these as a second opinion.
+  `philly_wissahickon` qwen3.5-9b called 53 of 58 nodes open (the obstruction rule: 7), 16 of them with
+  crowns over more than 60 % of the circle, and asked for the share of the circle under crowns it
+  answered under 10 % for 51 of 58 nodes where the imagery finds none (correlation 0.30; qwen3.5-4b
+  answered under 10 % for all 58). Prefer the obstruction rule above; treat these as a second opinion.
 * `prior`: per 100 m patch, how likely the target is there (none / low / medium / high, weighted
   0 / 0.1 / 0.4 / 1) and what is visible: `priors/vlm_<object>.npy`. Run with
   `prior_model: map, map_prior: vlm_car`; the target is still drawn from the OSM labels.
 * `roads`: per road node (150 m apart), a crop with the node marked: could a car drive there? Where the
   model sees no road, or a blocked one, it suggests a `remove` edit (`accept --kinds remove`); a road
   hidden by trees or shadow is left alone. Every answer is in `vlm/roads.geojson`. qwen3.5-9b is a poor
-  judge: on `philly_navy_yard` it flagged none of 94 OSM road nodes, but at 20 points away from the
-  road graph it also said "road" to grass, water, a ballfield and a roof, and "no" only twice (both
-  gravel roofs). Read an empty suggestion list as "not checked", not as "the roads are right".
+  judge: on `philly_navy_yard` it flagged none of 94 OSM road nodes (83 road, 11 hidden), but at 20
+  points over 60 m from the road graph it also said "road" to roofs, rail tracks and a ballfield,
+  "hidden" to grass, water and a stadium's seats, and "no" only twice (both gravel roofs). Read an
+  empty suggestion list as "not checked", not as "the roads are right".
 * `disagreements`: from the cached `prior` answers (no new questions), the patches where the model and
   the map disagree on what is there (`vlm/disagreements.geojson`, to review in a GIS). On
-  `philly_navy_yard` the model saw parking in 110 patches where OSM has none, and in 9 of 12 checked
-  by eye it was right: lots OSM does not tag. Draw them as `label` edits.
+  `philly_navy_yard` the model saw parking in 89 patches where OSM has none; of 12 checked by eye, 4
+  hold a lot OSM does not tag (one only at the patch's edge), the rest streets with cars parked along
+  them, highways, a rail yard and park. Draw the real ones as `label` edits.
 * `sam3`: LMPath's segmentation prior (`realmap/segment.py`). SAM 3 segments each text prompt
   (for a car: "parking lot", "road") in windows 200 m across overlapping by half (LMPath: 0.75); a
   pixel's score is the best instance covering it, averaged over its windows; the prompts' cell shares
@@ -646,41 +647,39 @@ Which model: on this machine (Apple M5, 32 GB), the patch benchmark on `philly_w
 
 | model | s / answer | buildings F1 | trees F1 | parking F1 | water F1 |
 |---|---|---|---|---|---|
-| qwen3.5-4b (MLX 4-bit) | 1.0 | 0.94 | 0.96 | 0.39 | 0.26 |
-| qwen3.5-9b (MLX 4-bit) | 1.7 | 0.95 | 0.96 | 0.37 | 0.45 |
+| qwen3.5-4b (MLX 4-bit) | 1.0 | 0.95 | 0.92 | 0.51 | 0.27 |
+| qwen3.5-9b (MLX 4-bit) | 1.7 | 0.96 | 0.92 | 0.49 | 0.75 |
 
 Parking scores mostly measure OSM: many patches the models call parking hold small lots OSM does not
-tag (or covers under the label's 30 % of a cell), the rest driveways. Water had 6 positives. The 9B is
+tag (or covers under the label's 30 % of a cell), the rest driveways; parking had 13 positives, water 6. The 9B is
 the default; larger models that fit 32 GB (e.g. Qwen3.5-35B-A3B, about 20 GB at 4 bits; Gemma 4
 26B-A4B, about 15 GB) are untested here: run `benchmark` with them before trusting their answers.
 
-Does the model prior help? (Measured before the imagery fix: the model priors saw squashed imagery and
-the map had 755 rendezvous points, 1013 now.) On `philly_navy_yard` (2 × 2 km, NAIP), the default team looking for a car,
+Does the model prior help? On `philly_navy_yard` (2 × 2 km, NAIP), the default team looking for a car,
 8 seeds × 2 targets, all found (`configs/real_philly_navy_yard*.yaml`). The car is drawn apart from
 every prior (`target_label_weights: {parking: 4, road: 1}`: 4 to 1 in an OSM parking lot over a road).
-The UGV starts and targets are the same in all three runs (`prior_segmentation_error: 0` keeps the
+The UGV starts and targets are the same in all four runs (`prior_segmentation_error: 0` keeps the
 random stream the same):
 
 | prior | mass on OSM parking | effective cells (of 6400) | expected time to find [min] | median | p90 |
 |---|---|---|---|---|---|
-| OSM labels, exact (`road, urban, parking`, equal weight) | 0.35 | 4667 | 22.8 ± 1.0 | 13.6 | 45.5 |
-| uniform (`priors/uniform.npy`) | 0.25 | 5783 | 29.2 ± 2.4 | 18.1 | 50.5 |
-| qwen3.5-9b, per 100 m patch (`priors/vlm_car.npy`) | 0.27 | 5139 | 33.5 ± 3.3 | 22.0 | 61.9 |
-| SAM 3, "parking lot" + "road" (`priors/sam3_car.npy`) | 0.39 | 3416 | 28.7 ± 3.2 | 12.8 | 56.6 |
+| OSM labels, exact (`road, urban, parking`, equal weight) | 0.35 | 4667 | 25.3 ± 2.1 | 13.1 | 43.6 |
+| uniform (`priors/uniform.npy`) | 0.25 | 5784 | 27.9 ± 2.1 | 17.8 | 50.9 |
+| qwen3.5-9b, per 100 m patch (`priors/vlm_car.npy`) | 0.27 | 4953 | 33.4 ± 1.8 | 22.5 | 56.4 |
+| SAM 3, "parking lot" + "road" (`priors/sam3_car.npy`) | 0.53 | 3359 | 25.1 ± 1.7 | 11.7 | 49.1 |
 
 (88 % of the targets are on OSM parking, which is 23 % of the map.) The 9B's prior is no better
 informed than uniform (0.27 against 0.25 on parking) but sharper, so it sends the search the wrong
-way. Its likelihood answers follow what it sees (every "high" is a patch with a parking lot in it),
-but it sees parking in 274 of 400 patches: in this area of lots, at 100 m, that singles out little.
-Its errors are partly OSM's: many of its lots are real but untagged, so no target is drawn there.
-SAM 3 (`map_models.py sam3`, 361 windows at 4.6 s each on the M5's GPU, 28 min) draws the lots and
-roads closely (`sam3/*.png`); its parking agrees with OSM's at IoU 0.36 (precision and recall about
-0.5), many of its extra lots being real but untagged, and a few windows over the river return faint
-whole-window masks. It puts more mass on OSM parking than the label prior does and gives the best
-median, but its sharpness costs it a long tail where a target lies where it put little (an untagged
-road edge, a lot it missed), so its mean is level with uniform. With the
-target drawn from the prior's own labels instead (`target_label_weights: null`) the label prior is
-the target distribution itself: 34.6 ± 1.4, uniform 38.3 ± 1.2, the 9B 43.1 ± 2.6.
+way. Its likelihood answers follow what it sees (75 of its 76 "high" patches have a parking lot in
+them), but it sees parking in 257 of 400 patches: in this area of lots, at 100 m, that singles out
+little. SAM 3 (`map_models.py sam3`, 361 windows at 4.7 s each on the M5's GPU, 28 min) draws the
+lots and roads closely (`sam3/*.png`); its parking agrees with OSM's at IoU 0.61 (precision and
+recall 0.76), many of its extra lots being real but untagged, and a few windows over the river
+return faint whole-window masks. It puts half its mass on OSM parking, far more than the label
+prior, and matches the exact labels on the mean with the best median; its sharpness still costs it
+a longer tail than the labels' where a target lies where it put little (an untagged road edge, a lot
+it missed). With the target drawn from the prior's own labels instead (`target_label_weights: null`)
+the label prior is the target distribution itself: 35.4 ± 1.8, uniform 37.6 ± 1.9, the 9B 38.6 ± 1.6.
 
 **What differs from a generated map.**
 
@@ -698,15 +697,15 @@ the target distribution itself: 34.6 ± 1.4, uniform 38.3 ± 1.2, the 9B 43.1 ±
   (`{label: weight}`) draws it apart from the prior, e.g. a car mostly in parking lots, to compare
   priors fairly.
 * **Dense maps.** `philly_center_city` has 2631 road nodes (2 × 2 km). With towns closed to landing
-  (`in_towns: false`, the default) it has only 46 rendezvous points (15 on the squashed imagery the
-  results below were measured on, before the imagery fix above).
+  (`in_towns: false`, the default) it has only 46 rendezvous points.
   `joint_planner` lands UAVs only at rendezvous points, including sorties still open when the plan
   ends (every route ends at one), and when the route passes none near the time a UAV must land,
   the greedy plans leave the route to reach the nearest one in time (`_rv_detour`). Over map seeds
-  0–11 it finds the car in 30.9 ± 7.7 min on average (median 24.6), with no UAV run flat. Before
-  this change it took 55.0 ± 18.2 min, with 10 UAVs run flat. Docking anywhere takes 37.8 ± 12.7 min
-  and the default team 51.7 ± 18.8. The default team takes about 4 ms per step there, `joint_planner`
-  11–18 ms (2.2 s at most, about the same as with docking anywhere). Allowing town streets
+  0–11 it finds the car in 36.0 ± 9.5 min on average (median 29.8), with no UAV run flat. Before
+  this change it took 33.4 ± 7.8 min (median 24.0), but ran 10 UAVs flat in 5 of the 12 missions.
+  Docking anywhere takes 37.8 ± 12.7 min and the default team 55.9 ± 20.9. The default team takes
+  about 3 ms per step there, `joint_planner` 12–39 ms by mission (3.1 s at most, about the same as
+  with docking anywhere). Allowing town streets
   (`landing: {in_towns: true}`) gives 1144 rendezvous points.
 * **OSM is incomplete and dated**: tracks and parking are often missing, and the true road network
   is unknown. Synthetic map errors (§1.6) still work on top.

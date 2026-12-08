@@ -1,10 +1,4 @@
 {
-"qwen/qwen3.5-4b|v1|car|100|1050.0,1150.0": {
-"likelihood": "none",
-"visible": [
-"trees"
-]
-},
 "qwen/qwen3.5-4b|v1|car|100|1050.0,150.0": {
 "likelihood": "high",
 "visible": [
@@ -15,14 +9,21 @@
 "grass or field"
 ]
 },
-"qwen/qwen3.5-4b|v1|car|100|1050.0,1650.0": {
-"likelihood": "low",
+"qwen/qwen3.5-4b|v1|car|100|1050.0,250.0": {
+"likelihood": "high",
 "visible": [
+"road",
+"parking lot",
+"driveway",
+"buildings",
 "trees",
-"grass or field"
+"grass or field",
+"water",
+"construction site",
+"sports field"
 ]
 },
-"qwen/qwen3.5-4b|v1|car|100|1050.0,250.0": {
+"qwen/qwen3.5-4b|v1|car|100|1050.0,50.0": {
 "likelihood": "high",
 "visible": [
 "road",
@@ -32,27 +33,17 @@
 "grass or field"
 ]
 },
-"qwen/qwen3.5-4b|v1|car|100|1050.0,50.0": {
-"likelihood": "high",
-"visible": [
-"road",
-"buildings",
-"trees",
-"grass or field",
-"driveway"
-]
-},
 "qwen/qwen3.5-4b|v1|car|100|1050.0,850.0": {
-"likelihood": "none",
-"visible": [
-"trees"
-]
-},
-"qwen/qwen3.5-4b|v1|car|100|1050.0,950.0": {
 "likelihood": "low",
 "visible": [
 "trees",
-"water"
+"grass or field"
+]
+},
+"qwen/qwen3.5-4b|v1|car|100|1050.0,950.0": {
+"likelihood": "none",
+"visible": [
+"trees"
 ]
 },
 "qwen/qwen3.5-4b|v1|car|100|1150.0,1150.0": {
@@ -60,17 +51,20 @@
 "visible": [
 "road",
 "parking lot",
+"driveway",
+"buildings",
 "trees",
-"grass or field"
+"grass or field",
+"water",
+"sports field"
 ]
 },
 "qwen/qwen3.5-4b|v1|car|100|1150.0,1250.0": {
-"likelihood": "high",
+"likelihood": "low",
 "visible": [
-"parking lot",
 "trees",
 "grass or field",
-"sports field"
+"water"
 ]
 },
 "qwen/qwen3.5-4b|v1|car|100|1150.0,1350.0": {
@@ -87,31 +81,17 @@
 "driveway",
 "buildings",
 "trees",
-"grass or field",
-"water"
-]
-},
-"qwen/qwen3.5-4b|v1|car|100|1150.0,1550.0": {
-"likelihood": "high",
-"visible": [
-"road",
-"driveway",
-"buildings",
-"trees",
-"grass or field",
-"water",
-"construction site",
-"sports field"
+"grass or field"
 ]
 },
 "qwen/qwen3.5-4b|v1|car|100|1150.0,1650.0": {
 "likelihood": "high",
 "visible": [
 "road",
-"parking lot",
 "driveway",
 "buildings",
 "trees",
+"grass or field",
 "water",
 "construction site"
 ]
@@ -120,7 +100,6 @@
 "likelihood": "high",
 "visible": [
 "road",
-"driveway",
 "buildings",
 "trees",
 "grass or field"
@@ -133,7 +112,8 @@
 "driveway",
 "buildings",
 "trees",
-"grass or field"
+"grass or field",
+"water"
 ]
 },
 "qwen/qwen3.5-4b|v1|car|100|1150.0,650.0": {
@@ -144,39 +124,22 @@
 "driveway",
 "buildings",
 "trees",
-"grass or field",
-"sports field"
-]
-},
-"qwen/qwen3.5-4b|v1|car|100|1150.0,750.0": {
-"likelihood": "low",
-"visible": [
-"trees",
-"grass or field",
-"water"
+"grass or field"
 ]
 },
 "qwen/qwen3.5-4b|v1|car|100|1150.0,850.0": {
-"likelihood": "low",
+"likelihood": "none",
 "visible": [
-"trees"
-]
-},
-"qwen/qwen3.5-4b|v1|car|100|1150.0,950.0": {
-"likelihood": "high",
-"visible": [
-"parking lot",
-"buildings",
 "trees",
 "grass or field"
 ]
 },
 "qwen/qwen3.5-4b|v1|car|100|1250.0,1050.0": {
-"likelihood": "high",
+"likelihood": "low",
 "visible": [
 "road",
-"parking lot",
 "driveway",
+"buildings",
 "trees",
 "grass or field"
 ]
@@ -184,25 +147,25 @@
 "qwen/qwen3.5-4b|v1|car|100|1250.0,1250.0": {
 "likelihood": "high",
 "visible": [
+"trees",
+"grass or field",
 "road",
 "parking lot",
 "driveway",
 "buildings",
-"trees",
-"grass or field",
 "water",
 "construction site",
 "sports field"
 ]
 },
 "qwen/qwen3.5-4b|v1|car|100|1250.0,1650.0": {
-"likelihood": "medium",
+"likelihood": "high",
 "visible": [
 "road",
+"driveway",
 "buildings",
 "trees",
 "grass or field",
-"water",
 "construction site"
 ]
 },
@@ -216,15 +179,6 @@
 "grass or field"
 ]
 },
-"qwen/qwen3.5-4b|v1|car|100|1250.0,550.0": {
-"likelihood": "low",
-"visible": [
-"road",
-"trees",
-"grass or field",
-"buildings"
-]
-},
 "qwen/qwen3.5-4b|v1|car|100|1250.0,750.0": {
 "likelihood": "low",
 "visible": [
@@ -234,40 +188,27 @@
 ]
 },
 "qwen/qwen3.5-4b|v1|car|100|1350.0,1650.0": {
-"likelihood": "high",
+"likelihood": "medium",
 "visible": [
 "trees",
 "grass or field",
-"water",
 "buildings",
 "driveway",
 "parking lot"
 ]
 },
 "qwen/qwen3.5-4b|v1|car|100|1350.0,1750.0": {
-"likelihood": "medium",
+"likelihood": "low",
 "visible": [
-"road",
-"driveway",
-"buildings",
 "trees",
 "grass or field",
 "water",
-"sports field"
-]
-},
-"qwen/qwen3.5-4b|v1|car|100|1350.0,1850.0": {
-"likelihood": "high",
-"visible": [
-"road",
-"trees",
-"grass or field",
 "buildings",
 "driveway"
 ]
 },
-"qwen/qwen3.5-4b|v1|car|100|1350.0,50.0": {
-"likelihood": "high",
+"qwen/qwen3.5-4b|v1|car|100|1350.0,1850.0": {
+"likelihood": "medium",
 "visible": [
 "road",
 "driveway",
@@ -292,58 +233,34 @@
 "grass or field"
 ]
 },
-"qwen/qwen3.5-4b|v1|car|100|1450.0,1050.0": {
-"likelihood": "low",
-"visible": [
-"trees",
-"water"
-]
-},
 "qwen/qwen3.5-4b|v1|car|100|1450.0,1150.0": {
 "likelihood": "low",
 "visible": [
-"trees"
-]
-},
-"qwen/qwen3.5-4b|v1|car|100|1450.0,1350.0": {
-"likelihood": "low",
-"visible": [
-"trees"
+"water",
+"trees",
+"road",
+"construction site"
 ]
 },
 "qwen/qwen3.5-4b|v1|car|100|1450.0,1650.0": {
-"likelihood": "medium",
+"likelihood": "low",
 "visible": [
-"road",
-"driveway",
-"buildings",
 "trees",
-"grass or field"
+"buildings",
+"driveway"
 ]
 },
 "qwen/qwen3.5-4b|v1|car|100|1450.0,1950.0": {
-"likelihood": "low",
+"likelihood": "none",
 "visible": [
 "trees"
 ]
 },
 "qwen/qwen3.5-4b|v1|car|100|1450.0,250.0": {
-"likelihood": "medium",
+"likelihood": "low",
 "visible": [
-"road",
 "trees",
 "grass or field"
-]
-},
-"qwen/qwen3.5-4b|v1|car|100|1450.0,50.0": {
-"likelihood": "medium",
-"visible": [
-"road",
-"trees",
-"grass or field",
-"buildings",
-"driveway",
-"parking lot"
 ]
 },
 "qwen/qwen3.5-4b|v1|car|100|150.0,1150.0": {
@@ -351,6 +268,7 @@
 "visible": [
 "road",
 "parking lot",
+"driveway",
 "buildings",
 "trees",
 "grass or field"
@@ -360,21 +278,20 @@
 "likelihood": "high",
 "visible": [
 "road",
-"parking lot",
-"driveway",
 "buildings",
 "trees",
-"grass or field"
+"grass or field",
+"driveway"
 ]
 },
 "qwen/qwen3.5-4b|v1|car|100|150.0,1350.0": {
 "likelihood": "high",
 "visible": [
 "road",
+"driveway",
 "buildings",
 "trees",
-"grass or field",
-"driveway"
+"grass or field"
 ]
 },
 "qwen/qwen3.5-4b|v1|car|100|150.0,150.0": {
@@ -383,8 +300,7 @@
 "road",
 "buildings",
 "trees",
-"grass or field",
-"driveway"
+"grass or field"
 ]
 },
 "qwen/qwen3.5-4b|v1|car|100|150.0,1550.0": {
@@ -401,30 +317,31 @@
 "likelihood": "high",
 "visible": [
 "road",
+"buildings",
 "trees",
-"grass or field"
+"grass or field",
+"driveway"
 ]
 },
 "qwen/qwen3.5-4b|v1|car|100|150.0,50.0": {
 "likelihood": "high",
 "visible": [
 "road",
+"parking lot",
+"driveway",
 "buildings",
 "trees",
-"grass or field",
-"parking lot",
-"driveway"
+"grass or field"
 ]
 },
 "qwen/qwen3.5-4b|v1|car|100|150.0,650.0": {
 "likelihood": "high",
 "visible": [
 "road",
+"driveway",
 "buildings",
 "trees",
-"grass or field",
-"driveway",
-"parking lot"
+"grass or field"
 ]
 },
 "qwen/qwen3.5-4b|v1|car|100|1550.0,1050.0": {
@@ -442,69 +359,38 @@
 ]
 },
 "qwen/qwen3.5-4b|v1|car|100|1550.0,1250.0": {
-"likelihood": "low",
+"likelihood": "none",
 "visible": [
-"trees",
-"water"
+"trees"
 ]
 },
 "qwen/qwen3.5-4b|v1|car|100|1550.0,1450.0": {
 "likelihood": "medium",
 "visible": [
-"road",
-"driveway",
-"buildings",
 "trees",
 "grass or field",
 "water",
-"construction site"
-]
-},
-"qwen/qwen3.5-4b|v1|car|100|1550.0,150.0": {
-"likelihood": "medium",
-"visible": [
-"road",
-"trees",
-"grass or field"
+"buildings",
+"driveway"
 ]
 },
 "qwen/qwen3.5-4b|v1|car|100|1550.0,1550.0": {
 "likelihood": "high",
 "visible": [
 "road",
-"driveway",
-"buildings",
 "trees",
-"grass or field"
+"grass or field",
+"buildings",
+"driveway"
 ]
 },
 "qwen/qwen3.5-4b|v1|car|100|1550.0,1650.0": {
 "likelihood": "high",
 "visible": [
-"road",
 "buildings",
 "trees",
 "grass or field",
 "driveway"
-]
-},
-"qwen/qwen3.5-4b|v1|car|100|1550.0,1750.0": {
-"likelihood": "high",
-"visible": [
-"road",
-"buildings",
-"trees",
-"grass or field"
-]
-},
-"qwen/qwen3.5-4b|v1|car|100|1550.0,1950.0": {
-"likelihood": "high",
-"visible": [
-"trees",
-"grass or field",
-"parking lot",
-"driveway",
-"road"
 ]
 },
 "qwen/qwen3.5-4b|v1|car|100|1550.0,450.0": {
@@ -512,25 +398,19 @@
 "visible": [
 "trees",
 "grass or field",
-"water"
+"road",
+"driveway"
 ]
 },
 "qwen/qwen3.5-4b|v1|car|100|1550.0,650.0": {
-"likelihood": "low",
+"likelihood": "high",
 "visible": [
 "road",
 "trees"
 ]
 },
 "qwen/qwen3.5-4b|v1|car|100|1650.0,1150.0": {
-"likelihood": "low",
-"visible": [
-"trees",
-"grass or field"
-]
-},
-"qwen/qwen3.5-4b|v1|car|100|1650.0,1250.0": {
-"likelihood": "low",
+"likelihood": "none",
 "visible": [
 "trees"
 ]
@@ -548,7 +428,7 @@
 ]
 },
 "qwen/qwen3.5-4b|v1|car|100|1650.0,1650.0": {
-"likelihood": "high",
+"likelihood": "medium",
 "visible": [
 "road",
 "driveway",
@@ -561,6 +441,7 @@
 "likelihood": "high",
 "visible": [
 "road",
+"driveway",
 "buildings",
 "trees",
 "grass or field"
@@ -576,72 +457,43 @@
 "likelihood": "low",
 "visible": [
 "trees",
-"road",
-"buildings"
-]
-},
-"qwen/qwen3.5-4b|v1|car|100|1750.0,1450.0": {
-"likelihood": "high",
-"visible": [
-"parking lot",
-"driveway",
-"buildings",
-"trees",
-"grass or field",
-"water",
-"construction site"
+"road"
 ]
 },
 "qwen/qwen3.5-4b|v1|car|100|1750.0,1650.0": {
-"likelihood": "low",
+"likelihood": "medium",
 "visible": [
 "buildings",
 "trees",
-"grass or field"
+"grass or field",
+"driveway"
 ]
 },
 "qwen/qwen3.5-4b|v1|car|100|1750.0,1950.0": {
 "likelihood": "high",
 "visible": [
 "road",
-"driveway",
 "buildings",
 "trees",
-"grass or field"
+"grass or field",
+"driveway"
 ]
 },
 "qwen/qwen3.5-4b|v1|car|100|1750.0,550.0": {
 "likelihood": "low",
 "visible": [
 "water",
-"trees",
-"grass or field"
+"trees"
 ]
 },
 "qwen/qwen3.5-4b|v1|car|100|1750.0,850.0": {
 "likelihood": "low",
 "visible": [
 "trees",
-"road",
-"driveway",
-"buildings"
+"road"
 ]
 },
 "qwen/qwen3.5-4b|v1|car|100|1850.0,1050.0": {
-"likelihood": "high",
-"visible": [
-"road",
-"parking lot",
-"driveway",
-"buildings",
-"trees",
-"grass or field",
-"water",
-"construction site",
-"sports field"
-]
-},
-"qwen/qwen3.5-4b|v1|car|100|1850.0,1150.0": {
 "likelihood": "high",
 "visible": [
 "road",
@@ -652,23 +504,21 @@
 ]
 },
 "qwen/qwen3.5-4b|v1|car|100|1850.0,1650.0": {
-"likelihood": "medium",
+"likelihood": "high",
 "visible": [
 "road",
 "driveway",
 "buildings",
 "trees",
 "grass or field",
-"water",
-"construction site"
+"water"
 ]
 },
 "qwen/qwen3.5-4b|v1|car|100|1850.0,250.0": {
 "likelihood": "low",
 "visible": [
 "trees",
-"water",
-"grass or field"
+"water"
 ]
 },
 "qwen/qwen3.5-4b|v1|car|100|1850.0,450.0": {
@@ -679,23 +529,12 @@
 ]
 },
 "qwen/qwen3.5-4b|v1|car|100|1850.0,50.0": {
-"likelihood": "low",
+"likelihood": "none",
 "visible": [
-"road",
 "trees"
 ]
 },
 "qwen/qwen3.5-4b|v1|car|100|1850.0,850.0": {
-"likelihood": "high",
-"visible": [
-"road",
-"driveway",
-"buildings",
-"trees",
-"grass or field"
-]
-},
-"qwen/qwen3.5-4b|v1|car|100|1950.0,1150.0": {
 "likelihood": "high",
 "visible": [
 "road",
@@ -710,10 +549,11 @@
 "sports field"
 ]
 },
-"qwen/qwen3.5-4b|v1|car|100|1950.0,1650.0": {
-"likelihood": "medium",
+"qwen/qwen3.5-4b|v1|car|100|1950.0,1150.0": {
+"likelihood": "high",
 "visible": [
 "road",
+"parking lot",
 "driveway",
 "buildings",
 "trees",
@@ -732,14 +572,17 @@
 "water"
 ]
 },
-"qwen/qwen3.5-4b|v1|car|100|1950.0,550.0": {
-"likelihood": "low",
+"qwen/qwen3.5-4b|v1|car|100|1950.0,850.0": {
+"likelihood": "high",
 "visible": [
+"road",
+"buildings",
 "trees",
-"road"
+"grass or field",
+"water"
 ]
 },
-"qwen/qwen3.5-4b|v1|car|100|1950.0,850.0": {
+"qwen/qwen3.5-4b|v1|car|100|250.0,1250.0": {
 "likelihood": "high",
 "visible": [
 "road",
@@ -754,45 +597,35 @@
 "sports field"
 ]
 },
-"qwen/qwen3.5-4b|v1|car|100|250.0,1250.0": {
-"likelihood": "high",
-"visible": [
-"road",
-"driveway",
-"buildings",
-"trees",
-"grass or field",
-"water",
-"construction site"
-]
-},
 "qwen/qwen3.5-4b|v1|car|100|250.0,1350.0": {
 "likelihood": "high",
 "visible": [
 "road",
+"driveway",
 "buildings",
 "trees",
-"grass or field",
-"driveway",
-"parking lot"
+"grass or field"
 ]
 },
 "qwen/qwen3.5-4b|v1|car|100|250.0,150.0": {
 "likelihood": "high",
 "visible": [
 "road",
+"parking lot",
+"driveway",
 "buildings",
 "trees",
 "grass or field",
-"parking lot",
-"driveway"
+"water",
+"railway",
+"construction site",
+"sports field"
 ]
 },
 "qwen/qwen3.5-4b|v1|car|100|250.0,1650.0": {
 "likelihood": "high",
 "visible": [
 "road",
-"parking lot",
 "driveway",
 "buildings",
 "trees",
@@ -802,10 +635,7 @@
 "qwen/qwen3.5-4b|v1|car|100|250.0,1950.0": {
 "likelihood": "low",
 "visible": [
-"sports field",
-"trees",
-"grass or field",
-"driveway"
+"trees"
 ]
 },
 "qwen/qwen3.5-4b|v1|car|100|250.0,50.0": {
@@ -814,9 +644,7 @@
 "road",
 "buildings",
 "trees",
-"grass or field",
-"parking lot",
-"driveway"
+"grass or field"
 ]
 },
 "qwen/qwen3.5-4b|v1|car|100|250.0,750.0": {
@@ -827,8 +655,7 @@
 "driveway",
 "buildings",
 "trees",
-"grass or field",
-"construction site"
+"grass or field"
 ]
 },
 "qwen/qwen3.5-4b|v1|car|100|250.0,850.0": {
@@ -836,6 +663,7 @@
 "visible": [
 "road",
 "parking lot",
+"driveway",
 "buildings",
 "trees"
 ]
@@ -844,11 +672,11 @@
 "likelihood": "high",
 "visible": [
 "road",
-"parking lot",
 "driveway",
 "buildings",
 "trees",
-"grass or field"
+"grass or field",
+"water"
 ]
 },
 "qwen/qwen3.5-4b|v1|car|100|350.0,1350.0": {
@@ -867,7 +695,6 @@
 "road",
 "buildings",
 "trees",
-"grass or field",
 "driveway"
 ]
 },
@@ -875,6 +702,7 @@
 "likelihood": "high",
 "visible": [
 "road",
+"parking lot",
 "driveway",
 "buildings",
 "trees",
@@ -892,16 +720,6 @@
 "grass or field"
 ]
 },
-"qwen/qwen3.5-4b|v1|car|100|450.0,1450.0": {
-"likelihood": "high",
-"visible": [
-"road",
-"buildings",
-"trees",
-"grass or field",
-"driveway"
-]
-},
 "qwen/qwen3.5-4b|v1|car|100|450.0,1550.0": {
 "likelihood": "high",
 "visible": [
@@ -915,31 +733,18 @@
 "qwen/qwen3.5-4b|v1|car|100|450.0,1850.0": {
 "likelihood": "low",
 "visible": [
-"trees",
-"grass or field"
-]
-},
-"qwen/qwen3.5-4b|v1|car|100|450.0,350.0": {
-"likelihood": "high",
-"visible": [
-"road",
-"parking lot",
-"driveway",
-"buildings",
-"trees",
-"grass or field",
-"construction site"
+"trees"
 ]
 },
 "qwen/qwen3.5-4b|v1|car|100|450.0,450.0": {
 "likelihood": "high",
 "visible": [
 "road",
-"driveway",
 "buildings",
 "trees",
 "grass or field",
-"water"
+"water",
+"driveway"
 ]
 },
 "qwen/qwen3.5-4b|v1|car|100|450.0,50.0": {
@@ -950,11 +755,21 @@
 "driveway",
 "buildings",
 "trees",
-"grass or field",
-"construction site"
+"grass or field"
 ]
 },
 "qwen/qwen3.5-4b|v1|car|100|450.0,650.0": {
+"likelihood": "high",
+"visible": [
+"road",
+"parking lot",
+"driveway",
+"buildings",
+"trees",
+"grass or field"
+]
+},
+"qwen/qwen3.5-4b|v1|car|100|450.0,750.0": {
 "likelihood": "high",
 "visible": [
 "road",
@@ -964,7 +779,7 @@
 "grass or field"
 ]
 },
-"qwen/qwen3.5-4b|v1|car|100|450.0,750.0": {
+"qwen/qwen3.5-4b|v1|car|100|50.0,1050.0": {
 "likelihood": "high",
 "visible": [
 "road",
@@ -979,36 +794,14 @@
 "sports field"
 ]
 },
-"qwen/qwen3.5-4b|v1|car|100|50.0,1050.0": {
-"likelihood": "high",
-"visible": [
-"road",
-"parking lot",
-"driveway",
-"buildings",
-"trees",
-"grass or field"
-]
-},
-"qwen/qwen3.5-4b|v1|car|100|50.0,1250.0": {
-"likelihood": "high",
-"visible": [
-"road",
-"parking lot",
-"driveway",
-"buildings",
-"trees",
-"grass or field"
-]
-},
 "qwen/qwen3.5-4b|v1|car|100|50.0,1450.0": {
 "likelihood": "high",
 "visible": [
 "road",
-"driveway",
 "buildings",
 "trees",
-"grass or field"
+"grass or field",
+"driveway"
 ]
 },
 "qwen/qwen3.5-4b|v1|car|100|50.0,150.0": {
@@ -1017,6 +810,8 @@
 "road",
 "buildings",
 "trees",
+"grass or field",
+"parking lot",
 "driveway"
 ]
 },
@@ -1046,38 +841,27 @@
 "road",
 "buildings",
 "trees",
-"grass or field"
+"driveway"
 ]
 },
 "qwen/qwen3.5-4b|v1|car|100|50.0,50.0": {
 "likelihood": "high",
 "visible": [
 "road",
-"parking lot",
-"driveway",
 "buildings",
 "trees",
-"grass or field",
-"construction site"
+"parking lot",
+"driveway"
 ]
 },
 "qwen/qwen3.5-4b|v1|car|100|50.0,650.0": {
 "likelihood": "high",
 "visible": [
 "road",
+"driveway",
 "buildings",
 "trees",
-"driveway"
-]
-},
-"qwen/qwen3.5-4b|v1|car|100|550.0,1050.0": {
-"likelihood": "low",
-"visible": [
-"road",
-"trees",
-"grass or field",
-"parking lot",
-"buildings"
+"grass or field"
 ]
 },
 "qwen/qwen3.5-4b|v1|car|100|550.0,150.0": {
@@ -1088,44 +872,19 @@
 "buildings",
 "trees",
 "grass or field",
-"construction site"
+"construction site",
+"sports field"
 ]
 },
-"qwen/qwen3.5-4b|v1|car|100|550.0,550.0": {
-"likelihood": "high",
+"qwen/qwen3.5-4b|v1|car|100|550.0,950.0": {
+"likelihood": "low",
 "visible": [
 "road",
-"parking lot",
-"buildings",
 "trees",
 "grass or field"
 ]
 },
-"qwen/qwen3.5-4b|v1|car|100|550.0,950.0": {
-"likelihood": "high",
-"visible": [
-"road",
-"parking lot",
-"driveway",
-"buildings",
-"trees",
-"grass or field",
-"water",
-"sports field"
-]
-},
 "qwen/qwen3.5-4b|v1|car|100|650.0,1050.0": {
-"likelihood": "high",
-"visible": [
-"road",
-"parking lot",
-"buildings",
-"trees",
-"grass or field",
-"construction site"
-]
-},
-"qwen/qwen3.5-4b|v1|car|100|650.0,1150.0": {
 "likelihood": "high",
 "visible": [
 "road",
@@ -1133,7 +892,7 @@
 "trees"
 ]
 },
-"qwen/qwen3.5-4b|v1|car|100|650.0,1250.0": {
+"qwen/qwen3.5-4b|v1|car|100|650.0,1150.0": {
 "likelihood": "high",
 "visible": [
 "road",
@@ -1144,12 +903,11 @@
 "grass or field"
 ]
 },
-"qwen/qwen3.5-4b|v1|car|100|650.0,1350.0": {
+"qwen/qwen3.5-4b|v1|car|100|650.0,1250.0": {
 "likelihood": "high",
 "visible": [
 "road",
 "parking lot",
-"driveway",
 "buildings",
 "trees",
 "grass or field",
@@ -1157,10 +915,19 @@
 "construction site"
 ]
 },
+"qwen/qwen3.5-4b|v1|car|100|650.0,1350.0": {
+"likelihood": "high",
+"visible": [
+"road",
+"trees",
+"parking lot",
+"buildings",
+"driveway"
+]
+},
 "qwen/qwen3.5-4b|v1|car|100|650.0,1450.0": {
 "likelihood": "low",
 "visible": [
-"road",
 "trees"
 ]
 },
@@ -1172,7 +939,8 @@
 "driveway",
 "buildings",
 "trees",
-"grass or field"
+"grass or field",
+"construction site"
 ]
 },
 "qwen/qwen3.5-4b|v1|car|100|650.0,1550.0": {
@@ -1182,11 +950,9 @@
 ]
 },
 "qwen/qwen3.5-4b|v1|car|100|650.0,1650.0": {
-"likelihood": "low",
+"likelihood": "none",
 "visible": [
-"trees",
-"water",
-"construction site"
+"trees"
 ]
 },
 "qwen/qwen3.5-4b|v1|car|100|650.0,250.0": {
@@ -1194,11 +960,10 @@
 "visible": [
 "road",
 "parking lot",
-"driveway",
 "buildings",
 "trees",
 "grass or field",
-"construction site"
+"sports field"
 ]
 },
 "qwen/qwen3.5-4b|v1|car|100|650.0,50.0": {
@@ -1209,14 +974,12 @@
 "driveway",
 "buildings",
 "trees",
-"grass or field",
-"construction site"
+"grass or field"
 ]
 },
 "qwen/qwen3.5-4b|v1|car|100|750.0,1350.0": {
-"likelihood": "high",
+"likelihood": "low",
 "visible": [
-"road",
 "trees"
 ]
 },
@@ -1228,17 +991,7 @@
 "driveway",
 "buildings",
 "trees",
-"grass or field",
-"water",
-"construction site",
-"sports field"
-]
-},
-"qwen/qwen3.5-4b|v1|car|100|750.0,1550.0": {
-"likelihood": "low",
-"visible": [
-"water",
-"trees"
+"grass or field"
 ]
 },
 "qwen/qwen3.5-4b|v1|car|100|750.0,450.0": {
@@ -1249,11 +1002,7 @@
 "driveway",
 "buildings",
 "trees",
-"grass or field",
-"water",
-"railway",
-"construction site",
-"sports field"
+"grass or field"
 ]
 },
 "qwen/qwen3.5-4b|v1|car|100|750.0,650.0": {
@@ -1266,6 +1015,7 @@
 "trees",
 "grass or field",
 "water",
+"railway",
 "construction site",
 "sports field"
 ]
@@ -1274,69 +1024,14 @@
 "likelihood": "high",
 "visible": [
 "road",
-"parking lot",
 "buildings",
 "trees",
 "grass or field",
-"construction site"
-]
-},
-"qwen/qwen3.5-4b|v1|car|100|750.0,850.0": {
-"likelihood": "high",
-"visible": [
-"road",
-"driveway",
-"buildings",
-"trees",
-"grass or field"
-]
-},
-"qwen/qwen3.5-4b|v1|car|100|750.0,950.0": {
-"likelihood": "medium",
-"visible": [
-"road",
-"trees",
-"grass or field",
-"buildings",
 "parking lot",
 "driveway"
 ]
 },
-"qwen/qwen3.5-4b|v1|car|100|850.0,1850.0": {
-"likelihood": "medium",
-"visible": [
-"trees",
-"grass or field",
-"buildings",
-"driveway",
-"road"
-]
-},
-"qwen/qwen3.5-4b|v1|car|100|850.0,350.0": {
-"likelihood": "high",
-"visible": [
-"road",
-"parking lot",
-"driveway",
-"buildings",
-"trees",
-"grass or field"
-]
-},
-"qwen/qwen3.5-4b|v1|car|100|850.0,50.0": {
-"likelihood": "high",
-"visible": [
-"road",
-"parking lot",
-"driveway",
-"buildings",
-"trees",
-"grass or field",
-"water",
-"construction site"
-]
-},
-"qwen/qwen3.5-4b|v1|car|100|850.0,650.0": {
+"qwen/qwen3.5-4b|v1|car|100|750.0,850.0": {
 "likelihood": "high",
 "visible": [
 "road",
@@ -1351,11 +1046,46 @@
 "sports field"
 ]
 },
+"qwen/qwen3.5-4b|v1|car|100|750.0,950.0": {
+"likelihood": "high",
+"visible": [
+"road",
+"parking lot",
+"driveway",
+"buildings",
+"trees",
+"grass or field"
+]
+},
+"qwen/qwen3.5-4b|v1|car|100|850.0,1850.0": {
+"likelihood": "high",
+"visible": [
+"road",
+"driveway",
+"water",
+"trees",
+"grass or field",
+"buildings"
+]
+},
+"qwen/qwen3.5-4b|v1|car|100|850.0,650.0": {
+"likelihood": "high",
+"visible": [
+"road",
+"parking lot",
+"driveway",
+"buildings",
+"trees",
+"grass or field",
+"construction site"
+]
+},
 "qwen/qwen3.5-4b|v1|car|100|850.0,950.0": {
 "likelihood": "high",
 "visible": [
 "road",
-"trees"
+"trees",
+"grass or field"
 ]
 },
 "qwen/qwen3.5-4b|v1|car|100|950.0,1350.0": {
@@ -1378,17 +1108,19 @@
 "driveway",
 "buildings",
 "trees",
-"grass or field"
+"grass or field",
+"water",
+"construction site"
 ]
 },
 "qwen/qwen3.5-4b|v1|car|100|950.0,1950.0": {
 "likelihood": "high",
 "visible": [
 "road",
+"driveway",
 "buildings",
 "trees",
-"grass or field",
-"water"
+"grass or field"
 ]
 },
 "qwen/qwen3.5-4b|v1|car|100|950.0,50.0": {
@@ -1399,7 +1131,10 @@
 "driveway",
 "buildings",
 "trees",
-"grass or field"
+"grass or field",
+"water",
+"construction site",
+"sports field"
 ]
 },
 "qwen/qwen3.5-4b|v1|car|100|950.0,550.0": {
@@ -1416,11 +1151,12 @@
 "likelihood": "high",
 "visible": [
 "road",
+"parking lot",
+"driveway",
+"buildings",
 "trees",
 "grass or field",
-"sports field",
-"buildings",
-"construction site"
+"sports field"
 ]
 },
 "qwen/qwen3.5-4b|v1|car|100|950.0,750.0": {
@@ -1429,21 +1165,7 @@
 "road",
 "trees",
 "grass or field",
-"parking lot"
-]
-},
-"qwen/qwen3.5-4b|v1|car|100|950.0,850.0": {
-"likelihood": "low",
-"visible": [
-"trees",
-"grass or field"
-]
-},
-"qwen/qwen3.5-9b|v1|car|100|1050.0,1150.0": {
-"likelihood": "low",
-"visible": [
-"trees",
-"water"
+"sports field"
 ]
 },
 "qwen/qwen3.5-9b|v1|car|100|1050.0,150.0": {
@@ -1456,17 +1178,11 @@
 "grass or field"
 ]
 },
-"qwen/qwen3.5-9b|v1|car|100|1050.0,1650.0": {
-"likelihood": "low",
-"visible": [
-"trees",
-"grass or field"
-]
-},
 "qwen/qwen3.5-9b|v1|car|100|1050.0,250.0": {
 "likelihood": "medium",
 "visible": [
 "road",
+"parking lot",
 "driveway",
 "buildings",
 "trees",
@@ -1484,36 +1200,33 @@
 ]
 },
 "qwen/qwen3.5-9b|v1|car|100|1050.0,850.0": {
+"likelihood": "low",
+"visible": [
+"trees",
+"grass or field",
+"road"
+]
+},
+"qwen/qwen3.5-9b|v1|car|100|1050.0,950.0": {
 "likelihood": "none",
 "visible": [
 "trees"
 ]
 },
-"qwen/qwen3.5-9b|v1|car|100|1050.0,950.0": {
-"likelihood": "low",
-"visible": [
-"trees",
-"water"
-]
-},
 "qwen/qwen3.5-9b|v1|car|100|1150.0,1150.0": {
-"likelihood": "low",
+"likelihood": "medium",
 "visible": [
 "trees",
 "grass or field",
-"water",
-"road",
-"parking lot"
+"parking lot",
+"road"
 ]
 },
 "qwen/qwen3.5-9b|v1|car|100|1150.0,1250.0": {
-"likelihood": "medium",
+"likelihood": "low",
 "visible": [
-"road",
-"parking lot",
-"trees",
 "grass or field",
-"sports field"
+"trees"
 ]
 },
 "qwen/qwen3.5-9b|v1|car|100|1150.0,1350.0": {
@@ -1530,18 +1243,6 @@
 "driveway",
 "buildings",
 "trees",
-"grass or field",
-"water"
-]
-},
-"qwen/qwen3.5-9b|v1|car|100|1150.0,1550.0": {
-"likelihood": "medium",
-"visible": [
-"road",
-"parking lot",
-"driveway",
-"buildings",
-"trees",
 "grass or field"
 ]
 },
@@ -1549,7 +1250,6 @@
 "likelihood": "medium",
 "visible": [
 "road",
-"parking lot",
 "driveway",
 "buildings",
 "trees",
@@ -1557,7 +1257,7 @@
 ]
 },
 "qwen/qwen3.5-9b|v1|car|100|1150.0,450.0": {
-"likelihood": "medium",
+"likelihood": "high",
 "visible": [
 "road",
 "driveway",
@@ -1567,13 +1267,14 @@
 ]
 },
 "qwen/qwen3.5-9b|v1|car|100|1150.0,50.0": {
-"likelihood": "medium",
+"likelihood": "low",
 "visible": [
 "road",
 "driveway",
 "buildings",
 "trees",
-"grass or field"
+"grass or field",
+"water"
 ]
 },
 "qwen/qwen3.5-9b|v1|car|100|1150.0,650.0": {
@@ -1584,53 +1285,32 @@
 "driveway",
 "buildings",
 "trees",
-"grass or field",
-"sports field"
-]
-},
-"qwen/qwen3.5-9b|v1|car|100|1150.0,750.0": {
-"likelihood": "low",
-"visible": [
-"trees",
-"grass or field",
-"road"
+"grass or field"
 ]
 },
 "qwen/qwen3.5-9b|v1|car|100|1150.0,850.0": {
 "likelihood": "low",
 "visible": [
 "trees",
-"water"
-]
-},
-"qwen/qwen3.5-9b|v1|car|100|1150.0,950.0": {
-"likelihood": "medium",
-"visible": [
-"trees",
-"grass or field",
-"parking lot",
-"buildings"
+"grass or field"
 ]
 },
 "qwen/qwen3.5-9b|v1|car|100|1250.0,1050.0": {
-"likelihood": "medium",
-"visible": [
-"trees",
-"grass or field",
-"road",
-"driveway",
-"parking lot"
-]
-},
-"qwen/qwen3.5-9b|v1|car|100|1250.0,1250.0": {
-"likelihood": "medium",
+"likelihood": "low",
 "visible": [
 "road",
-"parking lot",
 "driveway",
 "buildings",
 "trees",
 "grass or field"
+]
+},
+"qwen/qwen3.5-9b|v1|car|100|1250.0,1250.0": {
+"likelihood": "low",
+"visible": [
+"trees",
+"grass or field",
+"road"
 ]
 },
 "qwen/qwen3.5-9b|v1|car|100|1250.0,1650.0": {
@@ -1655,57 +1335,34 @@
 "grass or field"
 ]
 },
-"qwen/qwen3.5-9b|v1|car|100|1250.0,550.0": {
-"likelihood": "medium",
-"visible": [
-"road",
-"parking lot",
-"driveway",
-"buildings",
-"trees",
-"grass or field"
-]
-},
 "qwen/qwen3.5-9b|v1|car|100|1250.0,750.0": {
 "likelihood": "low",
 "visible": [
+"road",
 "trees",
-"grass or field",
-"road"
+"grass or field"
 ]
 },
 "qwen/qwen3.5-9b|v1|car|100|1350.0,1650.0": {
 "likelihood": "low",
 "visible": [
-"road",
-"driveway",
-"buildings",
 "trees",
-"grass or field"
+"grass or field",
+"buildings",
+"driveway"
 ]
 },
 "qwen/qwen3.5-9b|v1|car|100|1350.0,1750.0": {
-"likelihood": "medium",
+"likelihood": "low",
 "visible": [
 "road",
-"driveway",
 "buildings",
 "trees",
 "grass or field"
 ]
 },
 "qwen/qwen3.5-9b|v1|car|100|1350.0,1850.0": {
-"likelihood": "medium",
-"visible": [
-"road",
-"driveway",
-"buildings",
-"trees",
-"grass or field"
-]
-},
-"qwen/qwen3.5-9b|v1|car|100|1350.0,50.0": {
-"likelihood": "medium",
+"likelihood": "low",
 "visible": [
 "road",
 "driveway",
@@ -1730,7 +1387,7 @@
 "grass or field"
 ]
 },
-"qwen/qwen3.5-9b|v1|car|100|1450.0,1050.0": {
+"qwen/qwen3.5-9b|v1|car|100|1450.0,1150.0": {
 "likelihood": "low",
 "visible": [
 "trees",
@@ -1738,30 +1395,17 @@
 "road"
 ]
 },
-"qwen/qwen3.5-9b|v1|car|100|1450.0,1150.0": {
-"likelihood": "none",
-"visible": [
-"trees"
-]
-},
-"qwen/qwen3.5-9b|v1|car|100|1450.0,1350.0": {
-"likelihood": "low",
-"visible": [
-"trees"
-]
-},
 "qwen/qwen3.5-9b|v1|car|100|1450.0,1650.0": {
 "likelihood": "low",
 "visible": [
-"road",
-"driveway",
-"buildings",
 "trees",
-"grass or field"
+"grass or field",
+"buildings",
+"driveway"
 ]
 },
 "qwen/qwen3.5-9b|v1|car|100|1450.0,1950.0": {
-"likelihood": "none",
+"likelihood": "low",
 "visible": [
 "trees"
 ]
@@ -1769,26 +1413,16 @@
 "qwen/qwen3.5-9b|v1|car|100|1450.0,250.0": {
 "likelihood": "low",
 "visible": [
-"road",
-"trees",
-"grass or field"
-]
-},
-"qwen/qwen3.5-9b|v1|car|100|1450.0,50.0": {
-"likelihood": "medium",
-"visible": [
-"road",
-"driveway",
-"buildings",
 "trees",
 "grass or field"
 ]
 },
 "qwen/qwen3.5-9b|v1|car|100|150.0,1150.0": {
-"likelihood": "medium",
+"likelihood": "high",
 "visible": [
 "road",
 "parking lot",
+"driveway",
 "buildings",
 "trees",
 "grass or field"
@@ -1809,6 +1443,7 @@
 "likelihood": "medium",
 "visible": [
 "road",
+"driveway",
 "buildings",
 "trees",
 "grass or field"
@@ -1818,15 +1453,13 @@
 "likelihood": "high",
 "visible": [
 "road",
-"parking lot",
-"driveway",
 "buildings",
 "trees",
 "grass or field"
 ]
 },
 "qwen/qwen3.5-9b|v1|car|100|150.0,1550.0": {
-"likelihood": "medium",
+"likelihood": "high",
 "visible": [
 "road",
 "driveway",
@@ -1836,9 +1469,11 @@
 ]
 },
 "qwen/qwen3.5-9b|v1|car|100|150.0,1750.0": {
-"likelihood": "low",
+"likelihood": "medium",
 "visible": [
 "road",
+"driveway",
+"buildings",
 "trees",
 "grass or field"
 ]
@@ -1855,10 +1490,9 @@
 ]
 },
 "qwen/qwen3.5-9b|v1|car|100|150.0,650.0": {
-"likelihood": "high",
+"likelihood": "medium",
 "visible": [
 "road",
-"parking lot",
 "driveway",
 "buildings",
 "trees",
@@ -1869,7 +1503,8 @@
 "likelihood": "low",
 "visible": [
 "trees",
-"water"
+"water",
+"road"
 ]
 },
 "qwen/qwen3.5-9b|v1|car|100|1550.0,1150.0": {
@@ -1880,14 +1515,13 @@
 ]
 },
 "qwen/qwen3.5-9b|v1|car|100|1550.0,1250.0": {
-"likelihood": "low",
+"likelihood": "none",
 "visible": [
-"trees",
-"water"
+"trees"
 ]
 },
 "qwen/qwen3.5-9b|v1|car|100|1550.0,1450.0": {
-"likelihood": "low",
+"likelihood": "medium",
 "visible": [
 "road",
 "driveway",
@@ -1895,14 +1529,6 @@
 "trees",
 "grass or field",
 "water"
-]
-},
-"qwen/qwen3.5-9b|v1|car|100|1550.0,150.0": {
-"likelihood": "medium",
-"visible": [
-"road",
-"trees",
-"grass or field"
 ]
 },
 "qwen/qwen3.5-9b|v1|car|100|1550.0,1550.0": {
@@ -1916,31 +1542,13 @@
 ]
 },
 "qwen/qwen3.5-9b|v1|car|100|1550.0,1650.0": {
-"likelihood": "medium",
+"likelihood": "low",
 "visible": [
 "road",
 "driveway",
 "buildings",
 "trees",
 "grass or field"
-]
-},
-"qwen/qwen3.5-9b|v1|car|100|1550.0,1750.0": {
-"likelihood": "medium",
-"visible": [
-"road",
-"buildings",
-"trees",
-"grass or field"
-]
-},
-"qwen/qwen3.5-9b|v1|car|100|1550.0,1950.0": {
-"likelihood": "low",
-"visible": [
-"trees",
-"grass or field",
-"road",
-"parking lot"
 ]
 },
 "qwen/qwen3.5-9b|v1|car|100|1550.0,450.0": {
@@ -1952,7 +1560,7 @@
 ]
 },
 "qwen/qwen3.5-9b|v1|car|100|1550.0,650.0": {
-"likelihood": "low",
+"likelihood": "medium",
 "visible": [
 "road",
 "trees"
@@ -1960,13 +1568,6 @@
 },
 "qwen/qwen3.5-9b|v1|car|100|1650.0,1150.0": {
 "likelihood": "low",
-"visible": [
-"trees",
-"grass or field"
-]
-},
-"qwen/qwen3.5-9b|v1|car|100|1650.0,1250.0": {
-"likelihood": "none",
 "visible": [
 "trees"
 ]
@@ -1995,6 +1596,7 @@
 "likelihood": "medium",
 "visible": [
 "road",
+"parking lot",
 "driveway",
 "buildings",
 "trees",
@@ -2011,19 +1613,7 @@
 "likelihood": "low",
 "visible": [
 "trees",
-"road",
-"parking lot"
-]
-},
-"qwen/qwen3.5-9b|v1|car|100|1750.0,1450.0": {
-"likelihood": "low",
-"visible": [
-"road",
-"parking lot",
-"driveway",
-"buildings",
-"trees",
-"grass or field"
+"road"
 ]
 },
 "qwen/qwen3.5-9b|v1|car|100|1750.0,1650.0": {
@@ -2043,14 +1633,14 @@
 "driveway",
 "buildings",
 "trees",
-"grass or field"
+"grass or field",
+"construction site"
 ]
 },
 "qwen/qwen3.5-9b|v1|car|100|1750.0,550.0": {
 "likelihood": "low",
 "visible": [
 "trees",
-"grass or field",
 "water"
 ]
 },
@@ -2062,17 +1652,6 @@
 ]
 },
 "qwen/qwen3.5-9b|v1|car|100|1850.0,1050.0": {
-"likelihood": "medium",
-"visible": [
-"road",
-"parking lot",
-"driveway",
-"buildings",
-"trees",
-"grass or field"
-]
-},
-"qwen/qwen3.5-9b|v1|car|100|1850.0,1150.0": {
 "likelihood": "medium",
 "visible": [
 "road",
@@ -2101,16 +1680,14 @@
 ]
 },
 "qwen/qwen3.5-9b|v1|car|100|1850.0,450.0": {
-"likelihood": "low",
+"likelihood": "none",
 "visible": [
-"trees",
-"grass or field"
+"trees"
 ]
 },
 "qwen/qwen3.5-9b|v1|car|100|1850.0,50.0": {
-"likelihood": "low",
+"likelihood": "none",
 "visible": [
-"road",
 "trees"
 ]
 },
@@ -2118,6 +1695,7 @@
 "likelihood": "medium",
 "visible": [
 "road",
+"parking lot",
 "driveway",
 "buildings",
 "trees",
@@ -2135,17 +1713,6 @@
 "grass or field"
 ]
 },
-"qwen/qwen3.5-9b|v1|car|100|1950.0,1650.0": {
-"likelihood": "low",
-"visible": [
-"road",
-"driveway",
-"buildings",
-"trees",
-"grass or field",
-"water"
-]
-},
 "qwen/qwen3.5-9b|v1|car|100|1950.0,1850.0": {
 "likelihood": "medium",
 "visible": [
@@ -2153,32 +1720,23 @@
 "driveway",
 "buildings",
 "trees",
-"grass or field",
-"water"
-]
-},
-"qwen/qwen3.5-9b|v1|car|100|1950.0,550.0": {
-"likelihood": "low",
-"visible": [
-"trees",
-"road"
+"grass or field"
 ]
 },
 "qwen/qwen3.5-9b|v1|car|100|1950.0,850.0": {
 "likelihood": "medium",
 "visible": [
 "road",
-"parking lot",
-"driveway",
 "buildings",
 "trees",
 "grass or field"
 ]
 },
 "qwen/qwen3.5-9b|v1|car|100|250.0,1250.0": {
-"likelihood": "high",
+"likelihood": "medium",
 "visible": [
 "road",
+"parking lot",
 "driveway",
 "buildings",
 "trees",
@@ -2186,10 +1744,9 @@
 ]
 },
 "qwen/qwen3.5-9b|v1|car|100|250.0,1350.0": {
-"likelihood": "medium",
+"likelihood": "high",
 "visible": [
 "road",
-"parking lot",
 "driveway",
 "buildings",
 "trees",
@@ -2200,6 +1757,8 @@
 "likelihood": "high",
 "visible": [
 "road",
+"parking lot",
+"driveway",
 "buildings",
 "trees",
 "grass or field"
@@ -2216,12 +1775,9 @@
 ]
 },
 "qwen/qwen3.5-9b|v1|car|100|250.0,1950.0": {
-"likelihood": "low",
+"likelihood": "none",
 "visible": [
-"grass or field",
-"sports field",
-"trees",
-"driveway"
+"trees"
 ]
 },
 "qwen/qwen3.5-9b|v1|car|100|250.0,50.0": {
@@ -2245,21 +1801,19 @@
 ]
 },
 "qwen/qwen3.5-9b|v1|car|100|250.0,850.0": {
-"likelihood": "high",
+"likelihood": "medium",
 "visible": [
 "road",
 "parking lot",
-"driveway",
 "buildings",
 "trees",
 "grass or field"
 ]
 },
 "qwen/qwen3.5-9b|v1|car|100|350.0,1050.0": {
-"likelihood": "high",
+"likelihood": "medium",
 "visible": [
 "road",
-"parking lot",
 "driveway",
 "buildings",
 "trees",
@@ -2270,6 +1824,8 @@
 "likelihood": "medium",
 "visible": [
 "road",
+"parking lot",
+"driveway",
 "buildings",
 "trees",
 "grass or field"
@@ -2285,10 +1841,9 @@
 ]
 },
 "qwen/qwen3.5-9b|v1|car|100|350.0,950.0": {
-"likelihood": "medium",
+"likelihood": "high",
 "visible": [
 "road",
-"driveway",
 "buildings",
 "trees",
 "grass or field"
@@ -2300,15 +1855,6 @@
 "road",
 "parking lot",
 "driveway",
-"buildings",
-"trees",
-"grass or field"
-]
-},
-"qwen/qwen3.5-9b|v1|car|100|450.0,1450.0": {
-"likelihood": "medium",
-"visible": [
-"road",
 "buildings",
 "trees",
 "grass or field"
@@ -2327,19 +1873,7 @@
 "qwen/qwen3.5-9b|v1|car|100|450.0,1850.0": {
 "likelihood": "low",
 "visible": [
-"trees",
-"grass or field"
-]
-},
-"qwen/qwen3.5-9b|v1|car|100|450.0,350.0": {
-"likelihood": "high",
-"visible": [
-"road",
-"parking lot",
-"driveway",
-"buildings",
-"trees",
-"grass or field"
+"trees"
 ]
 },
 "qwen/qwen3.5-9b|v1|car|100|450.0,450.0": {
@@ -2354,7 +1888,7 @@
 ]
 },
 "qwen/qwen3.5-9b|v1|car|100|450.0,50.0": {
-"likelihood": "medium",
+"likelihood": "high",
 "visible": [
 "road",
 "parking lot",
@@ -2376,16 +1910,6 @@
 ]
 },
 "qwen/qwen3.5-9b|v1|car|100|450.0,750.0": {
-"likelihood": "medium",
-"visible": [
-"road",
-"parking lot",
-"buildings",
-"trees",
-"grass or field"
-]
-},
-"qwen/qwen3.5-9b|v1|car|100|50.0,1050.0": {
 "likelihood": "high",
 "visible": [
 "road",
@@ -2396,7 +1920,7 @@
 "grass or field"
 ]
 },
-"qwen/qwen3.5-9b|v1|car|100|50.0,1250.0": {
+"qwen/qwen3.5-9b|v1|car|100|50.0,1050.0": {
 "likelihood": "high",
 "visible": [
 "road",
@@ -2421,8 +1945,6 @@
 "likelihood": "medium",
 "visible": [
 "road",
-"parking lot",
-"driveway",
 "buildings",
 "trees",
 "grass or field"
@@ -2432,7 +1954,6 @@
 "likelihood": "medium",
 "visible": [
 "road",
-"driveway",
 "buildings",
 "trees",
 "grass or field"
@@ -2461,8 +1982,6 @@
 "likelihood": "medium",
 "visible": [
 "road",
-"parking lot",
-"driveway",
 "buildings",
 "trees",
 "grass or field"
@@ -2472,18 +1991,6 @@
 "likelihood": "high",
 "visible": [
 "road",
-"parking lot",
-"driveway",
-"buildings",
-"trees",
-"grass or field"
-]
-},
-"qwen/qwen3.5-9b|v1|car|100|550.0,1050.0": {
-"likelihood": "medium",
-"visible": [
-"road",
-"parking lot",
 "driveway",
 "buildings",
 "trees",
@@ -2491,54 +1998,38 @@
 ]
 },
 "qwen/qwen3.5-9b|v1|car|100|550.0,150.0": {
-"likelihood": "high",
+"likelihood": "medium",
 "visible": [
 "road",
 "parking lot",
-"driveway",
-"buildings",
-"trees",
-"grass or field"
-]
-},
-"qwen/qwen3.5-9b|v1|car|100|550.0,550.0": {
-"likelihood": "high",
-"visible": [
-"road",
-"parking lot",
-"driveway",
 "buildings",
 "trees",
 "grass or field"
 ]
 },
 "qwen/qwen3.5-9b|v1|car|100|550.0,950.0": {
-"likelihood": "medium",
+"likelihood": "low",
 "visible": [
-"road",
-"parking lot",
-"driveway",
-"buildings",
-"trees",
 "grass or field",
-"water"
+"trees",
+"road",
+"buildings"
 ]
 },
 "qwen/qwen3.5-9b|v1|car|100|650.0,1050.0": {
-"likelihood": "high",
+"likelihood": "medium",
 "visible": [
 "road",
-"parking lot",
-"driveway",
 "buildings",
-"trees",
-"grass or field"
+"trees"
 ]
 },
 "qwen/qwen3.5-9b|v1|car|100|650.0,1150.0": {
 "likelihood": "medium",
 "visible": [
 "road",
+"parking lot",
+"driveway",
 "buildings",
 "trees",
 "grass or field"
@@ -2549,7 +2040,6 @@
 "visible": [
 "road",
 "parking lot",
-"driveway",
 "buildings",
 "trees",
 "grass or field"
@@ -2559,18 +2049,17 @@
 "likelihood": "medium",
 "visible": [
 "road",
-"parking lot",
-"driveway",
-"buildings",
 "trees",
-"grass or field"
+"grass or field",
+"buildings",
+"driveway"
 ]
 },
 "qwen/qwen3.5-9b|v1|car|100|650.0,1450.0": {
 "likelihood": "low",
 "visible": [
-"road",
-"trees"
+"trees",
+"road"
 ]
 },
 "qwen/qwen3.5-9b|v1|car|100|650.0,150.0": {
@@ -2585,7 +2074,7 @@
 ]
 },
 "qwen/qwen3.5-9b|v1|car|100|650.0,1550.0": {
-"likelihood": "none",
+"likelihood": "low",
 "visible": [
 "trees"
 ]
@@ -2594,8 +2083,7 @@
 "likelihood": "low",
 "visible": [
 "trees",
-"water",
-"road"
+"water"
 ]
 },
 "qwen/qwen3.5-9b|v1|car|100|650.0,250.0": {
@@ -2606,7 +2094,8 @@
 "driveway",
 "buildings",
 "trees",
-"grass or field"
+"grass or field",
+"sports field"
 ]
 },
 "qwen/qwen3.5-9b|v1|car|100|650.0,50.0": {
@@ -2617,19 +2106,17 @@
 "driveway",
 "buildings",
 "trees",
-"grass or field",
-"water"
+"grass or field"
 ]
 },
 "qwen/qwen3.5-9b|v1|car|100|750.0,1350.0": {
-"likelihood": "medium",
+"likelihood": "low",
 "visible": [
-"road",
 "trees"
 ]
 },
 "qwen/qwen3.5-9b|v1|car|100|750.0,150.0": {
-"likelihood": "medium",
+"likelihood": "high",
 "visible": [
 "road",
 "parking lot",
@@ -2639,15 +2126,8 @@
 "grass or field"
 ]
 },
-"qwen/qwen3.5-9b|v1|car|100|750.0,1550.0": {
-"likelihood": "low",
-"visible": [
-"trees",
-"water"
-]
-},
 "qwen/qwen3.5-9b|v1|car|100|750.0,450.0": {
-"likelihood": "high",
+"likelihood": "medium",
 "visible": [
 "road",
 "parking lot",
@@ -2672,13 +2152,15 @@
 "likelihood": "medium",
 "visible": [
 "road",
+"parking lot",
+"driveway",
 "buildings",
 "trees",
 "grass or field"
 ]
 },
 "qwen/qwen3.5-9b|v1|car|100|750.0,850.0": {
-"likelihood": "medium",
+"likelihood": "high",
 "visible": [
 "road",
 "parking lot",
@@ -2689,12 +2171,14 @@
 ]
 },
 "qwen/qwen3.5-9b|v1|car|100|750.0,950.0": {
-"likelihood": "low",
+"likelihood": "medium",
 "visible": [
 "road",
+"parking lot",
+"driveway",
+"buildings",
 "trees",
-"grass or field",
-"buildings"
+"grass or field"
 ]
 },
 "qwen/qwen3.5-9b|v1|car|100|850.0,1850.0": {
@@ -2702,31 +2186,8 @@
 "visible": [
 "road",
 "driveway",
-"buildings",
 "trees",
-"grass or field"
-]
-},
-"qwen/qwen3.5-9b|v1|car|100|850.0,350.0": {
-"likelihood": "high",
-"visible": [
-"road",
-"parking lot",
-"driveway",
-"buildings",
-"trees",
-"grass or field"
-]
-},
-"qwen/qwen3.5-9b|v1|car|100|850.0,50.0": {
-"likelihood": "high",
-"visible": [
-"road",
-"parking lot",
-"driveway",
-"buildings",
-"trees",
-"grass or field"
+"water"
 ]
 },
 "qwen/qwen3.5-9b|v1|car|100|850.0,650.0": {
@@ -2741,16 +2202,18 @@
 ]
 },
 "qwen/qwen3.5-9b|v1|car|100|850.0,950.0": {
-"likelihood": "low",
+"likelihood": "high",
 "visible": [
 "road",
-"trees"
+"trees",
+"grass or field"
 ]
 },
 "qwen/qwen3.5-9b|v1|car|100|950.0,1350.0": {
 "likelihood": "low",
 "visible": [
 "trees",
+"grass or field",
 "water"
 ]
 },
@@ -2765,7 +2228,6 @@
 "likelihood": "medium",
 "visible": [
 "road",
-"parking lot",
 "driveway",
 "buildings",
 "trees",
@@ -2779,15 +2241,13 @@
 "driveway",
 "buildings",
 "trees",
-"grass or field",
-"water"
+"grass or field"
 ]
 },
 "qwen/qwen3.5-9b|v1|car|100|950.0,50.0": {
-"likelihood": "high",
+"likelihood": "medium",
 "visible": [
 "road",
-"parking lot",
 "driveway",
 "buildings",
 "trees",
@@ -2798,8 +2258,6 @@
 "likelihood": "high",
 "visible": [
 "road",
-"parking lot",
-"driveway",
 "buildings",
 "trees",
 "grass or field"
@@ -2814,22 +2272,16 @@
 "buildings",
 "trees",
 "grass or field",
-"sports field"
+"construction site"
 ]
 },
 "qwen/qwen3.5-9b|v1|car|100|950.0,750.0": {
-"likelihood": "low",
+"likelihood": "medium",
 "visible": [
 "road",
 "trees",
-"grass or field"
-]
-},
-"qwen/qwen3.5-9b|v1|car|100|950.0,850.0": {
-"likelihood": "low",
-"visible": [
-"trees",
-"grass or field"
+"grass or field",
+"sports field"
 ]
 }
 }

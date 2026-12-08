@@ -6,7 +6,7 @@
 },
 "qwen/qwen3.5-9b|v1|60|0.0,845.8": {
 "blocked": false,
-"road_at_cross": "hidden by trees or shadow",
+"road_at_cross": "yes",
 "surface": "paved"
 },
 "qwen/qwen3.5-9b|v1|60|1003.5,889.7": {
@@ -16,12 +16,12 @@
 },
 "qwen/qwen3.5-9b|v1|60|1013.0,73.9": {
 "blocked": false,
-"road_at_cross": "hidden by trees or shadow",
+"road_at_cross": "yes",
 "surface": "paved"
 },
 "qwen/qwen3.5-9b|v1|60|1028.7,439.3": {
 "blocked": false,
-"road_at_cross": "hidden by trees or shadow",
+"road_at_cross": "yes",
 "surface": "paved"
 },
 "qwen/qwen3.5-9b|v1|60|1044.1,1727.0": {
@@ -42,7 +42,7 @@
 "qwen/qwen3.5-9b|v1|60|115.7,649.8": {
 "blocked": false,
 "road_at_cross": "yes",
-"surface": "unpaved"
+"surface": "paved"
 },
 "qwen/qwen3.5-9b|v1|60|1156.6,1992.2": {
 "blocked": false,
@@ -51,7 +51,7 @@
 },
 "qwen/qwen3.5-9b|v1|60|1181.7,319.4": {
 "blocked": false,
-"road_at_cross": "hidden by trees or shadow",
+"road_at_cross": "yes",
 "surface": "paved"
 },
 "qwen/qwen3.5-9b|v1|60|1181.8,597.3": {
@@ -91,12 +91,12 @@
 },
 "qwen/qwen3.5-9b|v1|60|1334.0,1444.8": {
 "blocked": false,
-"road_at_cross": "hidden by trees or shadow",
+"road_at_cross": "yes",
 "surface": "paved"
 },
 "qwen/qwen3.5-9b|v1|60|1334.6,192.0": {
 "blocked": false,
-"road_at_cross": "hidden by trees or shadow",
+"road_at_cross": "yes",
 "surface": "paved"
 },
 "qwen/qwen3.5-9b|v1|60|1336.3,0.0": {
@@ -111,12 +111,12 @@
 },
 "qwen/qwen3.5-9b|v1|60|1361.4,888.2": {
 "blocked": false,
-"road_at_cross": "hidden by trees or shadow",
+"road_at_cross": "yes",
 "surface": "paved"
 },
 "qwen/qwen3.5-9b|v1|60|1372.1,2000.0": {
 "blocked": false,
-"road_at_cross": "hidden by trees or shadow",
+"road_at_cross": "yes",
 "surface": "paved"
 },
 "qwen/qwen3.5-9b|v1|60|1415.5,342.0": {
@@ -156,7 +156,7 @@
 },
 "qwen/qwen3.5-9b|v1|60|1524.7,1783.6": {
 "blocked": false,
-"road_at_cross": "hidden by trees or shadow",
+"road_at_cross": "yes",
 "surface": "paved"
 },
 "qwen/qwen3.5-9b|v1|60|1551.4,1153.1": {
@@ -166,7 +166,7 @@
 },
 "qwen/qwen3.5-9b|v1|60|1593.8,306.9": {
 "blocked": false,
-"road_at_cross": "yes",
+"road_at_cross": "hidden by trees or shadow",
 "surface": "paved"
 },
 "qwen/qwen3.5-9b|v1|60|1615.0,1379.2": {
@@ -201,8 +201,8 @@
 },
 "qwen/qwen3.5-9b|v1|60|1699.0,1248.5": {
 "blocked": false,
-"road_at_cross": "hidden by trees or shadow",
-"surface": "unpaved"
+"road_at_cross": "yes",
+"surface": "paved"
 },
 "qwen/qwen3.5-9b|v1|60|1828.7,1144.4": {
 "blocked": false,
@@ -246,7 +246,7 @@
 },
 "qwen/qwen3.5-9b|v1|60|2000.0,990.4": {
 "blocked": false,
-"road_at_cross": "hidden by trees or shadow",
+"road_at_cross": "yes",
 "surface": "paved"
 },
 "qwen/qwen3.5-9b|v1|60|240.6,1617.9": {
@@ -256,7 +256,7 @@
 },
 "qwen/qwen3.5-9b|v1|60|253.2,1442.1": {
 "blocked": false,
-"road_at_cross": "hidden by trees or shadow",
+"road_at_cross": "yes",
 "surface": "paved"
 },
 "qwen/qwen3.5-9b|v1|60|266.5,691.1": {
@@ -281,7 +281,7 @@
 },
 "qwen/qwen3.5-9b|v1|60|351.6,1796.8": {
 "blocked": false,
-"road_at_cross": "hidden by trees or shadow",
+"road_at_cross": "yes",
 "surface": "paved"
 },
 "qwen/qwen3.5-9b|v1|60|425.7,16.6": {
@@ -311,7 +311,7 @@
 },
 "qwen/qwen3.5-9b|v1|60|501.1,1431.6": {
 "blocked": false,
-"road_at_cross": "hidden by trees or shadow",
+"road_at_cross": "yes",
 "surface": "paved"
 },
 "qwen/qwen3.5-9b|v1|60|51.7,1891.3": {
@@ -321,7 +321,7 @@
 },
 "qwen/qwen3.5-9b|v1|60|516.7,1658.3": {
 "blocked": false,
-"road_at_cross": "hidden by trees or shadow",
+"road_at_cross": "yes",
 "surface": "paved"
 },
 "qwen/qwen3.5-9b|v1|60|560.8,729.9": {
@@ -336,8 +336,8 @@
 },
 "qwen/qwen3.5-9b|v1|60|589.4,983.6": {
 "blocked": false,
-"road_at_cross": "yes",
-"surface": "unpaved"
+"road_at_cross": "hidden by trees or shadow",
+"surface": "paved"
 },
 "qwen/qwen3.5-9b|v1|60|634.8,337.8": {
 "blocked": false,
@@ -371,13 +371,13 @@
 },
 "qwen/qwen3.5-9b|v1|60|695.1,843.0": {
 "blocked": false,
-"road_at_cross": "hidden by trees or shadow",
+"road_at_cross": "yes",
 "surface": "paved"
 },
 "qwen/qwen3.5-9b|v1|60|699.9,1268.1": {
 "blocked": false,
 "road_at_cross": "hidden by trees or shadow",
-"surface": "unpaved"
+"surface": "paved"
 },
 "qwen/qwen3.5-9b|v1|60|740.4,27.1": {
 "blocked": false,
@@ -386,7 +386,7 @@
 },
 "qwen/qwen3.5-9b|v1|60|757.5,445.0": {
 "blocked": false,
-"road_at_cross": "yes",
+"road_at_cross": "hidden by trees or shadow",
 "surface": "paved"
 },
 "qwen/qwen3.5-9b|v1|60|817.6,942.2": {
@@ -456,7 +456,7 @@
 },
 "qwen/qwen3.5-9b|v1|60|992.7,226.1": {
 "blocked": false,
-"road_at_cross": "hidden by trees or shadow",
+"road_at_cross": "yes",
 "surface": "paved"
 },
 "qwen/qwen3.5-9b|v1|60|994.7,1919.6": {
@@ -466,7 +466,7 @@
 },
 "qwen/qwen3.5-9b|v1|60|996.9,670.1": {
 "blocked": false,
-"road_at_cross": "hidden by trees or shadow",
+"road_at_cross": "yes",
 "surface": "paved"
 }
 }
