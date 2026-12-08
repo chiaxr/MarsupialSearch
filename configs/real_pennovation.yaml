@@ -3,19 +3,23 @@
 #   python scripts/run_mission.py --config configs/real_pennovation.yaml
 #   python scripts/compare.py     --config configs/real_pennovation.yaml
 # The UGV drives the traversability graph (lots, streets, sidewalks, the meadow's mowed tracks), not OSM roads.
-# The prior is the supplied red-car heat map (priors/red_car.npy); the car is drawn apart from it, 4 to 1 in an
+# The prior is the supplied red-car heat map, brightness as weight (priors/red_car.npy; _hot.yaml reads it
+# another way); the car is drawn apart from it, 4 to 1 in an
 # OSM parking lot over other traversable ground. The site is small, so the fleet is too: a small UGV that sees
 # 4.7 m round it (the supplied waypoints' coverage radius) and small UAVs that see 10 m round them and fly
 # about 15 minutes; the controllers' distance scales are cut to match.
 teams:
   - {ugv0: ugv_timed_route, uav0: uav_greedy_tour, uav1: uav_greedy_tour}
-  - joint_planner
+  - {ugv0: ugv_timed_route, uav0: uav_near_scout, uav1: uav_far_scout}
 out: outputs/real_pennovation
 
 controller_params:
-  ugv_timed_route: {belief_distance_offset_m: 10.0, frontier_length_m: 25.0}
+  ugv_timed_route: {belief_distance_offset_m: 10.0, frontier_length_m: 25.0, call_radius_m: 25.0,
+                    verify_radius_m: 50.0, verify_detour_m: 30.0}
+  uav_near_scout: {belief_distance_offset_m: 10.0, frontier_length_m: 25.0, trace_frontiers_m: 15.0, nearby_m: 30.0}
+  uav_far_scout: {belief_distance_offset_m: 10.0, frontier_length_m: 25.0, trace_frontiers_m: 15.0,
+                  near_ugv_route_m: 30.0}
   uav_greedy_tour: {belief_distance_offset_m: 10.0, frontier_length_m: 25.0}
-  joint_planner: {belief_distance_offset_m: 10.0, frontier_length_m: 25.0, insert_radius_m: 40.0}
 
 scenario:
   base: real

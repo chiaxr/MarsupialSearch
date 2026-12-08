@@ -728,8 +728,23 @@ review's connections join the meadow, and separate parts are joined along their 
 road nodes (325 supplied, the rest added), 172 rendezvous points (8 m clear); the prior imports with
 a world file (`priors/red_car.npy`). The fleet is scaled to the site: a UGV that sees 4.7 m (the supplied
 graph's coverage radius) at 1.5 m/s, UAVs that see 10 m at 5 m/s for about 15 minutes. Over 8 map
-seeds × 2 targets both teams find the car every time, in 3.3 ± 0.2 min (median 2.8–3.1), each UAV
-flying about one sortie.
+seeds × 2 targets both teams find the car every time: the greedy-tour team in 3.3 ± 0.2 min (median
+2.8, p90 6.3), the near/far scouts in 5.8 ± 0.2 (median 5.1, p90 13.6), 2.5 ± 0.3 min slower paired by
+map. On a site this small the first sorties find most cars; the near scout waits on the dock until
+the UGV calls it, which with no blockages to scout it seldom does (it took off in 1 mission in 5;
+the greedy team's `uav0` in every one), so the scouts mostly search with one UAV (`uav1`, which
+starts airborne) where the greedy team uses two.
+
+The supplied heat map does not say how brightness maps to chance. Taken as the weight, as above
+(`priors/red_car.npy`), its high floor (median 121 of 255) leaves the prior nearly flat: 93 % of the
+cells effectively in play, and the ground the supplier calls cold (below 110, its own waypoint
+threshold) a quarter of the weight. Read as brightness above 110 only (`priors/red_car_hot.npy`,
+`maps/pennovation/import_priors.py`, `configs/real_pennovation_hot.yaml`; same starts and cars) it puts
+64 % of its weight where the car can be, against 46 %, though 9 % of the cars lie where it puts none
+(the 2 % uniform floor of every map prior keeps them findable). Paired mission by mission, the
+sharper prior finds the car sooner on average: the greedy-tour team by 1.0 ± 0.6 min (2.5 against
+3.5 min, faster in 9 of 16), the scouts by 2.7 ± 1.3 (3.4 against 6.1, faster in 10, slower in 5;
+one 21-minute search falls to under a minute). All 32 found; the scouts' near scout never flies.
 
 ## 2. Controllers
 

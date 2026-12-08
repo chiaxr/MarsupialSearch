@@ -1,0 +1,42 @@
+# configs/real_pennovation.yaml with the supplied heat map read another way: brightness above 110 only
+# (priors/red_car_hot.npy; maps/pennovation/import_priors.py), the threshold the supplier's own waypoint generator
+# took as hot. As imported plainly (red_car) the image's high floor leaves ground it calls cold a quarter of the
+# weight; here none, apart from the 2 % uniform floor every map prior gets (prior_background_weight). The same
+# seeds, starts and targets.
+#   python scripts/compare.py     --config configs/real_pennovation_hot.yaml
+teams:
+  - {ugv0: ugv_timed_route, uav0: uav_greedy_tour, uav1: uav_greedy_tour}
+  - {ugv0: ugv_timed_route, uav0: uav_near_scout, uav1: uav_far_scout}
+out: outputs/real_pennovation_hot
+
+controller_params:
+  ugv_timed_route: {belief_distance_offset_m: 10.0, frontier_length_m: 25.0, call_radius_m: 25.0,
+                    verify_radius_m: 50.0, verify_detour_m: 30.0}
+  uav_near_scout: {belief_distance_offset_m: 10.0, frontier_length_m: 25.0, trace_frontiers_m: 15.0, nearby_m: 30.0}
+  uav_far_scout: {belief_distance_offset_m: 10.0, frontier_length_m: 25.0, trace_frontiers_m: 15.0,
+                  near_ugv_route_m: 30.0}
+  uav_greedy_tour: {belief_distance_offset_m: 10.0, frontier_length_m: 25.0}
+
+scenario:
+  base: real
+  map_dir: maps/pennovation
+  target_object: car
+  prior_model: map
+  map_prior: red_car_hot
+  prior_labels: [road, parking]
+  target_label_weights: {parking: 4, road: 1}
+  road_node_spacing_m: 20.0       # the graph's edges are 4 to 16 m: none is split
+  fleet:
+    ugv_speed: 1.5
+    ugv_sensor_range: 4.7
+    uav_speed: 5.0
+    uav_sensor_range: 10.0
+    uav_energy: {capacity: 900, idle_power: 1.0, energy_per_m: 0.04}
+
+mission:
+  seed: 0
+  animate: false
+compare:
+  maps: [0, 1, 2, 3, 4, 5, 6, 7]
+  targets: 2
+  workers: 2
