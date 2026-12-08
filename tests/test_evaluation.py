@@ -5,7 +5,7 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-from marsupial_search.controllers import DEFAULT_TEAM, make_team
+from marsupial_search.controllers import GREEDY_TEAM, make_team
 import dataclasses
 
 from marsupial_search.core import EventType, Layer
@@ -19,7 +19,7 @@ ROOT = Path(__file__).resolve().parents[1]
 def small():
     sc = generate_scenario(SCENARIO_BASES["small"](0))
     cfg = SimConfig()
-    free = Simulator(sc, evaluation.target_free(cfg)).run(make_team(DEFAULT_TEAM))
+    free = Simulator(sc, evaluation.target_free(cfg)).run(make_team(GREEDY_TEAM))
     return sc, cfg, free
 
 
@@ -48,7 +48,7 @@ def test_prediction_is_exact_when_the_ugv_gets_there_first(small):
     exact = 0
     for k in range(12):
         s2 = resample_target(sc, np.random.default_rng(k))
-        res = Simulator(s2, cfg).run(make_team(DEFAULT_TEAM))
+        res = Simulator(s2, cfg).run(make_team(GREEDY_TEAM))
         pred = evaluation.predicted_time(sc, T, s2.target_xy, s2.target_layer)
         if not any(e.type == EventType.TARGET_SIGHTED for e in res.events):
             assert pred == pytest.approx(res.time_s)
@@ -91,7 +91,7 @@ def test_partial_ground_detection_predicts_between_never_and_always(small):
 
 
 def test_compare_cv_runs(tmp_path):
-    team = ",".join(f"{r}={p}" for r, p in DEFAULT_TEAM.items())
+    team = ",".join(f"{r}={p}" for r, p in GREEDY_TEAM.items())
     out = subprocess.run([sys.executable, str(ROOT / "scripts/compare.py"), "--scenario", "small", "--maps", "0", "1",
                           "--targets", "1", "--teams", team, "--workers", "2", "--out", str(tmp_path)],
                          check=True, capture_output=True, text=True, cwd=ROOT).stdout

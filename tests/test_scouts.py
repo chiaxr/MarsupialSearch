@@ -7,7 +7,7 @@ import numpy as np
 import pytest
 
 from conftest import make_line_scenario
-from marsupial_search.controllers import DEFAULT_TEAM, make_team
+from marsupial_search.controllers import GREEDY_TEAM, make_team
 from marsupial_search.controllers.dock_booking import LAND, TAKEOFF, Booking
 from marsupial_search.controllers.uav_near_scout import NearScoutUav
 from marsupial_search.controllers.ugv_timed_route import TimedRouteUgv
@@ -175,7 +175,7 @@ def test_the_scout_searches_what_the_blockage_cut_off(scout_mission):
 def test_the_greedy_team_still_runs_with_different_sensors():
     cfg = dataclasses.replace(small(4), target_object="car")
     cfg = dataclasses.replace(cfg, fleet=dataclasses.replace(cfg.fleet, uav_sensor_ranges=RANGES))
-    res = Simulator(generate_scenario(cfg), SimConfig()).run(make_team(DEFAULT_TEAM))
+    res = Simulator(generate_scenario(cfg), SimConfig()).run(make_team(GREEDY_TEAM))
     s = res.summary()
     assert res.outcome == "found" and s["rejected"] == 0 and s["depleted"] == 0
 

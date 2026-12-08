@@ -3,7 +3,7 @@ import dataclasses
 import numpy as np
 import pytest
 
-from marsupial_search.controllers import DEFAULT_TEAM, make_team
+from marsupial_search.controllers import GREEDY_TEAM, make_team
 from marsupial_search.core import EventType
 from marsupial_search.sim import ScenarioConfig, SimConfig, Simulator, generate_scenario
 
@@ -16,7 +16,7 @@ def standstill():
     return dataclasses.replace(sc, docking=dataclasses.replace(sc.docking, swap_while_moving=False))
 
 
-@pytest.mark.parametrize("team", ["joint_planner", DEFAULT_TEAM])
+@pytest.mark.parametrize("team", ["joint_planner", GREEDY_TEAM])
 def test_controllers_hold_the_ugv_for_every_swap(standstill, team):
     res = Simulator(standstill, SimConfig(terminate_on=(), max_time_s=2 * 3600)).run(
         make_team(team, {"joint_planner": {"iterations": 100}}))

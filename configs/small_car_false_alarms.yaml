@@ -7,9 +7,8 @@
 # python scripts/compare.py     --config configs/small_car_false_alarms.yaml
 # python scripts/run_mission.py --config configs/small_car_false_alarms.yaml   # one mission per team
 teams:
-  - {ugv0: ugv_timed_route, uav0: uav_near_scout, uav1: uav_far_scout}
   - {ugv0: ugv_timed_route, uav0: uav_greedy_tour, uav1: uav_greedy_tour}
-  - joint_planner
+  - {ugv0: ugv_timed_route, uav0: uav_near_scout, uav1: uav_far_scout}
 out: outputs/small_car_false_alarms
 
 scenario:

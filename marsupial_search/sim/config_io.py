@@ -45,14 +45,14 @@ from typing import Any, Union
 
 import yaml
 
-from marsupial_search.controllers import DEFAULT_TEAM
+from marsupial_search.controllers import DEFAULT_TEAM, GREEDY_TEAM
 
 from .generator import ScenarioConfig
 from .scenario_bases import SCENARIO_BASES
 from .simulator import SimConfig
 
 DEFAULT_BASE = "large"
-DEFAULT_TEAMS = ["joint_planner", DEFAULT_TEAM]
+DEFAULT_TEAMS = [GREEDY_TEAM, DEFAULT_TEAM]  # compared when a file names no teams
 ESTIMATORS = ("cv", "plain")
 VIDEO_FORMATS = ("mp4", "gif")
 # Defaults of the script sections. compare.targets defaults to 2 for cv and 10 for plain.

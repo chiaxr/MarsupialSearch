@@ -6,7 +6,7 @@ import pytest
 from conftest import make_line_scenario
 from marsupial_search.controllers import (
     CENTRALISED,
-    DEFAULT_TEAM,
+    GREEDY_TEAM,
     POLICIES,
     PolicyEntry,
     make_team,
@@ -147,14 +147,14 @@ def test_depleted_robots_are_no_longer_stepped():
 
 def test_team_specs():
     assert team_kind("joint_planner") == "centralised" and "joint_planner" in CENTRALISED
-    assert team_kind(DEFAULT_TEAM) == "decentralised"
-    assert parse_team("ugv0=ugv_timed_route, uav0=uav_greedy_tour,uav1=uav_greedy_tour") == DEFAULT_TEAM
+    assert team_kind(GREEDY_TEAM) == "decentralised"
+    assert parse_team("ugv0=ugv_timed_route, uav0=uav_greedy_tour,uav1=uav_greedy_tour") == GREEDY_TEAM
     assert team_label({"uav1": "uav_greedy_tour", "uav0": "uav_greedy_tour", "ugv0": "ugv_timed_route"}) == \
         "ugv_timed_route+uav_greedy_tour+uav_greedy_tour"
     with pytest.raises(ValueError, match="robot=policy pairs"):
         parse_team("uav_greedy_tour")  # a policy is not a team
     with pytest.raises(ValueError, match="unknown policy"):
-        parse_team({**DEFAULT_TEAM, "uav1": "uav_nope"})
+        parse_team({**GREEDY_TEAM, "uav1": "uav_nope"})
 
 
 def test_registry_builds_a_policy_per_robot(gossip_registered):

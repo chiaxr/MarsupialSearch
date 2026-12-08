@@ -45,8 +45,7 @@ conda activate marsupial-search
 pytest
 
 python scripts/run_mission.py --scenario small --teams joint_planner         # one mission: plots + MP4 in outputs/
-python scripts/compare.py --scenario small --maps 0 1 2 --teams joint_planner \
-    ugv0=ugv_timed_route,uav0=uav_greedy_tour,uav1=uav_greedy_tour           # oracle vs the default team
+python scripts/compare.py --scenario small --maps 0 1 2  # the greedy-tour team vs the default team (the scouts)
 ```
 
 ## Layout
@@ -655,7 +654,7 @@ tag (or covers under the label's 30 % of a cell), the rest driveways; parking ha
 the default; larger models that fit 32 GB (e.g. Qwen3.5-35B-A3B, about 20 GB at 4 bits; Gemma 4
 26B-A4B, about 15 GB) are untested here: run `benchmark` with them before trusting their answers.
 
-Does the model prior help? On `philly_navy_yard` (2 × 2 km, NAIP), the default team looking for a car,
+Does the model prior help? On `philly_navy_yard` (2 × 2 km, NAIP), the greedy-tour team looking for a car,
 8 seeds × 2 targets, all found (`configs/real_philly_navy_yard*.yaml`). The car is drawn apart from
 every prior (`target_label_weights: {parking: 4, road: 1}`: 4 to 1 in an OSM parking lot over a road).
 The UGV starts and targets are the same in all four runs (`prior_segmentation_error: 0` keeps the
@@ -703,7 +702,7 @@ the label prior is the target distribution itself: 35.4 ± 1.8, uniform 37.6 ± 
   the greedy plans leave the route to reach the nearest one in time (`_rv_detour`). Over map seeds
   0–11 it finds the car in 36.0 ± 9.5 min on average (median 29.8), with no UAV run flat. Before
   this change it took 33.4 ± 7.8 min (median 24.0), but ran 10 UAVs flat in 5 of the 12 missions.
-  Docking anywhere takes 37.8 ± 12.7 min and the default team 55.9 ± 20.9. The default team takes
+  Docking anywhere takes 37.8 ± 12.7 min and the greedy-tour team 55.9 ± 20.9. The greedy-tour team takes
   about 3 ms per step there, `joint_planner` 12–39 ms by mission (3.1 s at most, about the same as
   with docking anywhere). Allowing town streets
   (`landing: {in_towns: true}`) gives 1144 rendezvous points.
@@ -714,7 +713,7 @@ the label prior is the target distribution itself: 35.4 ± 1.8, uniform 37.6 ± 
 
 On `maps/freiburg_east` (2 km × 2 km: a town in a valley, forest above; 1065 road nodes, 44 km of
 road, 35 rendezvous points), map seed 0: `joint_planner` finds the car in 94 min (61 s wall time),
-the default team in 99 min (7 s).
+the greedy-tour team in 99 min (7 s).
 
 **A traversability graph instead of OSM roads.** `maps/pennovation` (225 m × 250 m, Pennovation in
 Philadelphia; `configs/real_pennovation.yaml`) came with a waypoint graph, a red-car heat map and
@@ -811,10 +810,16 @@ bookings and belief syncs stay direct.
 
 A mission is run by a *team*, which is controlled by either:
 
-* **a policy per robot**: `{ugv0: ugv_timed_route, uav0: uav_greedy_tour, uav1: uav_greedy_tour}`
-  (the default team). A policy's name starts with the robot type it is for (`ugv_` / `uav_`), and
-  assigning one to the wrong robot fails. Giving both UAVs the same policy is the shared-policy case.
+* **a policy per robot**: `{ugv0: ugv_timed_route, uav0: uav_near_scout, uav1: uav_far_scout}`
+  (the default team, `DEFAULT_TEAM`: a near scout on standby on the dock and a far scout searching
+  wide), or `{ugv0: ugv_timed_route, uav0: uav_greedy_tour, uav1: uav_greedy_tour}` (the greedy-tour
+  team, `GREEDY_TEAM`, the default before the scouts and the team behind most results below). A
+  policy's name starts with the robot type it is for (`ugv_` / `uav_`), and assigning one to the wrong
+  robot fails. Giving both UAVs the same policy is the shared-policy case.
 * **a centralised controller** that commands the whole team, such as the oracle `joint_planner`.
+
+A run without `teams` (in the file or on the command line) compares the greedy-tour team with the default
+team (`DEFAULT_TEAMS`); the configs in `configs/` compare the same two.
 
 On the command line and in YAML, a per-robot team is written as `robot=policy` pairs
 (`ugv0=ugv_timed_route,uav0=uav_greedy_tour,uav1=uav_greedy_tour`) and a centralised one by its
@@ -845,7 +850,8 @@ one. `python -m marsupial_search.sim.config_io` lists every controller parameter
 
 ```bash
 python scripts/run_mission.py --scenario small --teams joint_planner --seed 0 --target-seed 7
-python scripts/run_mission.py --teams joint_planner ugv0=ugv_timed_route,uav0=uav_greedy_tour,uav1=uav_greedy_tour
+python scripts/run_mission.py --teams ugv0=ugv_timed_route,uav0=uav_greedy_tour,uav1=uav_greedy_tour \
+    ugv0=ugv_timed_route,uav0=uav_near_scout,uav1=uav_far_scout
 python scripts/run_mission.py --no-animate        # skip the videos (faster)
 python scripts/run_mission.py --video-speedup 20  # playback: 20 mission seconds per video second
 python scripts/run_mission.py --video-format gif  # GIFs instead of MP4s
@@ -983,18 +989,18 @@ python scripts/compare.py --config configs/small_car.yaml
 
 Every mission found the target; no UAV was lost and no landing or take-off aborted. Before the
 UGV re-checked its detour to a sighting at every node (it used to check only once, when it heard
-of the sighting, and otherwise went there after its last promised stop), the default team took
+of the sighting, and otherwise went there after its last promised stop), the greedy-tour team took
 78.2 ± 6.8 min on `large` and 9.9 ± 1.8 on `small` (−5.8 ± 2.8 and −2.0 ± 1.3 min since, paired
 by map; −3.9 ± 1.0 min on 20 `small` maps); the results after this table predate that change.
-The default team relays the robots' status (always, since); before it did, it took
+The greedy-tour team relays the robots' status (always, since); before it did, it took
 75.6 ± 5.9 min on `large` (relaying: +2.6 ± 2.6 min paired by map, within noise) and the same on
 `small`.
 
 - **Joint planning is worth about 16 min on `large`** against the per-robot policies, and its
   tail is shorter (p90 114 against 138 min). The oracle needs no radio, so part of the gap could
-  be information; but the default team was no faster with the default 2 km range (79.7 ± 6.0 min
+  be information; but the greedy-tour team was no faster with the default 2 km range (79.7 ± 6.0 min
   on `large`, 9.9 ± 1.8 on `small`, before relaying), so the gap is mostly planning.
-- **The default team copes with a short radio range.** At 300 m it receives about a quarter as
+- **The greedy-tour team copes with a short radio range.** At 300 m it receives about a quarter as
   many messages as at 2 km on `large` (63 k against 244 k), with no loss in time to find: a
   sortie's landing is agreed before take-off, so it needs no radio in flight.
 - **The greedy-belief baseline** that `joint_planner` replaced (perfect information, one leg of
@@ -1003,7 +1009,7 @@ The default team relays the robots' status (always, since); before it did, it to
   then (49.5 ± 3.0), and 5.3 ± 0.5 on `small`, 0.2 min faster (`small` missions end within
   minutes, before a planned sortie pays off).
 
-**Road-map mismatch: planning round blockages not yet seen.** The default team with its UGV on
+**Road-map mismatch: planning round blockages not yet seen.** The greedy-tour team with its UGV on
 `ugv_timed_route` (shortest ways) or on `ugv_ctp_route` (the
 [Canadian Traveller's Problem](controllers.md#road-map-mismatch) policy), 10 % of the roads
 missing from the map and 5 % of the mapped nodes blocked (`configs/small_car_ctp.yaml`; on
@@ -1094,7 +1100,7 @@ sent. The other teams have no standby UAV, so it changes nothing for them.
 
 ### 3.5 Compute and messages
 
-- Per simulated second, on an Apple-silicon Mac: the default team 0.3–0.7 ms for the whole team;
+- Per simulated second, on an Apple-silicon Mac: the greedy-tour team 0.3–0.7 ms for the whole team;
   `joint_planner` 13 ms on average, nearly all of it in re-plans (1000 search iterations, 1–2 s
   each, every 2 min and after every dock event).
 - An average message is about 2 kB on `large` (status broadcasts and bookings). The largest is

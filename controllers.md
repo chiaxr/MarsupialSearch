@@ -495,7 +495,7 @@ stateDiagram-v2
     Sortie --> Airborne : landing dropped
 ```
 
-Both UAVs of the default team run it: `uav0` starts docked, `uav1` hovering over the UGV. The
+Both UAVs of the greedy-tour team run it: `uav0` starts docked, `uav1` hovering over the UGV. The
 transitions are the steps of [dock booking](#dock-booking-dock_bookingpy-how-the-uavs-share-the-dock).
 Out of touch at its landing, it stays in *Sortie*, waiting there. A UAV whose battery runs out is
 lost, whatever its state.

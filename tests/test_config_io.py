@@ -5,10 +5,11 @@ from pathlib import Path
 import pytest
 import yaml
 
-from marsupial_search.controllers import DEFAULT_TEAM, make_team
+from marsupial_search.controllers import DEFAULT_TEAM, GREEDY_TEAM, make_team
 from marsupial_search.core import RobotType
 from marsupial_search.sim import SCENARIO_BASES, SimConfig
 from marsupial_search.sim.config_io import (
+    DEFAULT_TEAMS,
     SECTIONS,
     ConfigError,
     build_configs,
@@ -26,6 +27,11 @@ def _write(tmp_path, doc):
     p = tmp_path / "c.yaml"
     p.write_text(yaml.safe_dump(doc) if isinstance(doc, dict) else doc)
     return p
+
+
+def test_a_file_without_teams_compares_the_greedy_team_and_the_near_and_far_scouts():
+    assert DEFAULT_TEAMS == [GREEDY_TEAM, DEFAULT_TEAM]
+    assert DEFAULT_TEAM == {"ugv0": "ugv_timed_route", "uav0": "uav_near_scout", "uav1": "uav_far_scout"}
 
 
 def test_partial_nested_overrides_keep_env_values(tmp_path):
@@ -91,7 +97,7 @@ def test_controller_params():
     with pytest.raises(ValueError, match="unknown parameters"):
         make_team("joint_planner", {"joint_planner": {"plan_lead_s": 5}})  # a uav_greedy_tour parameter
     with pytest.raises(ValueError, match="unknown controller"):
-        make_team(DEFAULT_TEAM, {"uav_nope": {}})
+        make_team(GREEDY_TEAM, {"uav_nope": {}})
 
 
 def test_sections_fill_in_their_defaults(tmp_path):
@@ -104,11 +110,11 @@ def test_cli_flags_override_the_file(tmp_path):
     cfg = _write(tmp_path, {"teams": ["joint_planner"], "out": str(tmp_path / "o"),
                             "mission": {"seed": 1, "animate": False},
                             "scenario": {"base": "small", "target_object": "hiker"}})
-    team = ",".join(f"{r}={p}" for r, p in DEFAULT_TEAM.items())
+    team = ",".join(f"{r}={p}" for r, p in GREEDY_TEAM.items())
     subprocess.run([sys.executable, str(ROOT / "scripts/run_mission.py"), "--config", str(cfg), "--seed", "2",
                     "--teams", team], check=True, capture_output=True, cwd=ROOT)
     resolved = yaml.safe_load((tmp_path / "o" / "small_s2_config.yaml").read_text())
-    assert resolved["mission"]["seed"] == 2 and resolved["teams"] == [DEFAULT_TEAM]
+    assert resolved["mission"]["seed"] == 2 and resolved["teams"] == [GREEDY_TEAM]
     assert resolved["scenario"]["target_object"] == "hiker" and resolved["mission"]["animate"] is False
     assert (tmp_path / "o" / "small_s2_ugv_timed_route+uav_greedy_tour+uav_greedy_tour.png").exists()
     assert build_configs(load_yaml(tmp_path / "o" / "small_s2_config.yaml"))  # the dump loads back

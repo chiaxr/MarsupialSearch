@@ -5,6 +5,7 @@
 # (scripts/map_models.py sam3 maps/philly_navy_yard --object car): same seeds, starts and targets.
 teams:
   - {ugv0: ugv_timed_route, uav0: uav_greedy_tour, uav1: uav_greedy_tour}
+  - {ugv0: ugv_timed_route, uav0: uav_near_scout, uav1: uav_far_scout}
 out: outputs/real_philly_navy_yard_sam3
 scenario:
   base: real

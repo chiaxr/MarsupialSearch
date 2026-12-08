@@ -154,7 +154,7 @@ def _small(seed, **kw):
 
 @pytest.mark.parametrize("team", ["decentralised", "joint_planner"])
 def test_teams_dock_only_at_rendezvous_points_and_are_never_refused(team):
-    from marsupial_search.controllers import DEFAULT_TEAM, make_team
+    from marsupial_search.controllers import GREEDY_TEAM, make_team
     sc = _small(3)
     rv = sc.true_road(blocked=False).rendezvous
     node = {}  # time -> the UGV's node
@@ -163,18 +163,18 @@ def test_teams_dock_only_at_rendezvous_points_and_are_never_refused(team):
         node[obs.time] = obs.robots["ugv0"].node
 
     sim = Simulator(sc, SimConfig(max_time_s=1800.0, target=False))  # (nothing to find: it flies its sorties)
-    res = sim.run(make_team(DEFAULT_TEAM if team == "decentralised" else team), callback=watch)
+    res = sim.run(make_team(GREEDY_TEAM if team == "decentralised" else team), callback=watch)
     assert res.summary()["rejected"] == 0
     at = [node[e.time] for e in sim.events if e.type in (EventType.DOCK_STARTED, EventType.UNDOCK_STARTED)]
     assert at and all(n is not None and rv[n] for n in at)
 
 
 def test_with_no_rendezvous_point_the_ugv_searches_with_the_uav_aboard():
-    from marsupial_search.controllers import DEFAULT_TEAM, make_team
+    from marsupial_search.controllers import GREEDY_TEAM, make_team
     sc = _small(5, rendezvous_guaranteed_spacing_m=0.0)
     assert not sc.true_road(blocked=False).rendezvous.any()  # tree cover everywhere, and none made
     sim = Simulator(sc, SimConfig(max_time_s=600.0))
-    s = sim.run(make_team(DEFAULT_TEAM)).summary()
+    s = sim.run(make_team(GREEDY_TEAM)).summary()
     assert s["rejected"] == 0 and s["ugv_distance_m"] > 500.0 and s["sorties"] == 0
 
 

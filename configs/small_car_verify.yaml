@@ -8,6 +8,7 @@
 # python scripts/compare.py     --config configs/small_car_verify.yaml
 # python scripts/run_mission.py --config configs/small_car_verify.yaml   # one mission per team
 teams:
+  - {ugv0: ugv_timed_route, uav0: uav_greedy_tour, uav1: uav_greedy_tour}
   - {ugv0: ugv_timed_route, uav0: uav_near_scout, uav1: uav_far_scout}
 out: outputs/small_car_verify
 

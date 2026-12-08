@@ -2,7 +2,7 @@ import numpy as np
 import pytest
 
 from conftest import make_line_scenario
-from marsupial_search.controllers import DEFAULT_TEAM, make_team
+from marsupial_search.controllers import DEFAULT_TEAM, GREEDY_TEAM, make_team
 from marsupial_search.core import EnergySpec, FollowPath, Layer, RobotMode, RobotSpec, RobotType, Terrain
 from marsupial_search.sim import SCENARIO_BASES, SimConfig, Simulator, generate_scenario
 
@@ -21,7 +21,7 @@ def test_small_base_is_one_ugv_two_uavs(small):
         assert (small.terrain == t).any(), f"no {t.name} cells"
 
 
-@pytest.mark.parametrize("team", ["joint_planner", DEFAULT_TEAM])
+@pytest.mark.parametrize("team", ["joint_planner", DEFAULT_TEAM, GREEDY_TEAM])
 def test_small_base_ends_on_target_or_ugv_depletion(small, team):
     sim_cfg = SimConfig()
     res = Simulator(small, sim_cfg).run(make_team(team))
@@ -38,7 +38,7 @@ def test_small_base_never_finds_an_unreachable_target(small):
     # belief to search, or the battery runs out first.
     unreachable = np.argwhere(~small.meta["confirmable_mask"])[0]
     sc = small.with_target(small.grid.cell_center(*unreachable), Layer.SHARED)
-    res = Simulator(sc, SimConfig()).run(make_team(DEFAULT_TEAM))
+    res = Simulator(sc, SimConfig()).run(make_team(GREEDY_TEAM))
     assert res.outcome in ("ugv_depleted", "controller_done")
     assert res.robot_stats["ugv0"]["depleted"] == (res.outcome == "ugv_depleted")
 

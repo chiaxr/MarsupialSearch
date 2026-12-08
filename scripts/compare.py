@@ -104,7 +104,7 @@ def main() -> None:
     ap.add_argument("--scenario", choices=sorted(SCENARIO_BASES),
                     help="base scenario: large (5 km x 5 km) or small (1.5 km x 1.5 km)")
     ap.add_argument("--teams", nargs="+", help="centralised controllers and/or robot=policy pairs "
-                                               "(default: joint_planner and the default team)")
+                                               "(default: the greedy-tour team and the default team, the near/far scouts)")
     ap.add_argument("--estimator", choices=ESTIMATORS, help="cv (default) or plain")
     ap.add_argument("--maps", nargs="+", type=int, help="map seeds (default: 0 1 2 3 4)")
     ap.add_argument("--targets", type=int, help="missions per team and map (default: 2 for cv, 10 for plain)")

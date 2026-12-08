@@ -8,7 +8,7 @@ from scipy.sparse.csgraph import connected_components
 from scipy.spatial import cKDTree
 
 from conftest import make_line_scenario
-from marsupial_search.controllers import DEFAULT_TEAM, make_team
+from marsupial_search.controllers import GREEDY_TEAM, make_team
 from marsupial_search.controllers.common import bypass
 from marsupial_search.core import EventType, FollowPath, GraphKnowledge, RobotType, Terrain, TraversabilityGraph
 from marsupial_search.sim import MapMismatch, SimConfig, Simulator, generate_scenario, resample_target
@@ -369,7 +369,7 @@ def mismatch_scenario():
 
 
 def test_uavs_and_the_ugv_share_what_they_find(mismatch_scenario):
-    team = make_team(DEFAULT_TEAM)
+    team = make_team(GREEDY_TEAM)
     found: dict[str, set] = {"ugv": set(), "uav": set()}
     ugv_found_at: dict[int, float] = {}
 
@@ -392,7 +392,7 @@ def test_uavs_and_the_ugv_share_what_they_find(mismatch_scenario):
 
 @pytest.mark.parametrize("team", ["joint_planner", "decentralised"])
 def test_teams_find_the_target_despite_a_wrong_map(mismatch_scenario, team):
-    res = Simulator(mismatch_scenario, SimConfig()).run(make_team(DEFAULT_TEAM if team == "decentralised" else team))
+    res = Simulator(mismatch_scenario, SimConfig()).run(make_team(GREEDY_TEAM if team == "decentralised" else team))
     s = res.summary()
     assert res.outcome == "found" and s["depleted"] == 0 and s["rejected"] == 0
     assert s["map_changes_found"] > 0
@@ -555,7 +555,7 @@ def test_out_of_touch_uavs_are_met_instead_of_landing_blind():
     sc = generate_scenario(cfg)
     from marsupial_search.sim.radio import RadioConfig
     res = Simulator(sc, SimConfig(radio=RadioConfig(range_m={t: 300.0 for t in RobotType}))) \
-        .run(make_team(DEFAULT_TEAM))
+        .run(make_team(GREEDY_TEAM))
     s = res.summary()
     assert res.outcome == "found" and s["rejected"] == 0 and s["depleted"] == 0 and s["sorties"] >= 2
 

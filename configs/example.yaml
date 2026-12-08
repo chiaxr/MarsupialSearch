@@ -13,16 +13,16 @@
 # target; compare.py compares them over many maps and targets. A team is a centralised
 # controller's name, or a policy per robot (policy names start with the robot type).
 teams:
-  - joint_planner          # centralised oracle: plans for the whole team (controllers.md)
-  - ugv0: ugv_timed_route
+  - ugv0: ugv_timed_route  # the greedy-tour team (GREEDY_TEAM), the default before the scouts
     uav0: uav_greedy_tour  # starts docked on the UGV
     uav1: uav_greedy_tour  # starts hovering over it
+  - ugv0: ugv_timed_route  # the default team (DEFAULT_TEAM)
+    uav0: uav_near_scout   # starts docked on the UGV; flies low, stays docked until the UGV calls it
+    uav1: uav_far_scout    # starts hovering over it; flies high, books its own sorties
   # - ugv0: ugv_ctp_route     # the same, planning round blockages not yet seen (see small_car_ctp.yaml)
-  #   uav0: uav_greedy_tour
-  #   uav1: uav_greedy_tour
-  # - ugv0: ugv_timed_route
-  #   uav0: uav_near_scout   # flies low, stays docked until the UGV calls it (see small_car_scout.yaml)
-  #   uav1: uav_far_scout    # flies high, books its own sorties
+  #   uav0: uav_near_scout
+  #   uav1: uav_far_scout
+  # - joint_planner          # centralised oracle: plans for the whole team (controllers.md)
 
 # Per policy or controller: overrides of its config dataclass (marsupial_search/controllers).
 # They apply to every robot that runs that policy. All three controllers accept the shared

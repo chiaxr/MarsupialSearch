@@ -7,7 +7,7 @@ import numpy as np
 import pytest
 import yaml
 
-from marsupial_search.controllers import DEFAULT_TEAM, make_team
+from marsupial_search.controllers import DEFAULT_TEAM, GREEDY_TEAM, make_team
 from marsupial_search.core import RobotType, Terrain
 from marsupial_search.realmap import build_map, map_report
 from marsupial_search.realmap.osm import assemble_rings, building_height, parse
@@ -287,7 +287,7 @@ def test_seeds_change_the_target_not_the_map(tmp_path):
     assert a.target_xy != b.target_xy or a.init["ugv0"] != b.init["ugv0"]
 
 
-@pytest.mark.parametrize("team", ["joint_planner", DEFAULT_TEAM])
+@pytest.mark.parametrize("team", ["joint_planner", DEFAULT_TEAM, GREEDY_TEAM])
 def test_a_mission_runs_on_a_real_map(tmp_path, team):
     folder = _build(tmp_path)
     sc = _scenario(folder, docking=SCENARIO_BASES["real"](0).docking.__class__(rendezvous_points_only=False))

@@ -70,7 +70,10 @@ CENTRALISED: dict[str, CentralisedEntry] = {
                                       "oracle: plans the UGV route and both UAVs' sorties jointly, ideal information"),
 }
 
-DEFAULT_TEAM: dict[str, str] = {"ugv0": "ugv_timed_route", "uav0": "uav_greedy_tour", "uav1": "uav_greedy_tour"}
+# The default team: the UGV on timed routes, uav0 the near scout (low, on standby on the dock), uav1 the far scout
+DEFAULT_TEAM: dict[str, str] = {"ugv0": "ugv_timed_route", "uav0": "uav_near_scout", "uav1": "uav_far_scout"}
+# The earlier default: both UAVs on greedy tours (the README's results before the scouts were the default)
+GREEDY_TEAM: dict[str, str] = {"ugv0": "ugv_timed_route", "uav0": "uav_greedy_tour", "uav1": "uav_greedy_tour"}
 
 TeamSpec = Union[str, Mapping[str, str]]
 

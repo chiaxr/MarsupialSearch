@@ -51,7 +51,7 @@ def main() -> None:
     ap.add_argument("--scenario", choices=sorted(SCENARIO_BASES),
                     help="base scenario: large (5 km x 5 km) or small (1.5 km x 1.5 km)")
     ap.add_argument("--teams", nargs="+", help="centralised controllers and/or robot=policy pairs "
-                                               "(default: joint_planner and the default team)")
+                                               "(default: the greedy-tour team and the default team, the near/far scouts)")
     ap.add_argument("--seed", type=int, help="map seed")
     ap.add_argument("--target-seed", type=int, help="resample the target with this seed")
     ap.add_argument("--object", choices=sorted(SEMANTIC_LABELS), help="target object for the semantic prior")

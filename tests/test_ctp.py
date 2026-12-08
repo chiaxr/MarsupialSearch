@@ -6,7 +6,7 @@ import numpy as np
 import pytest
 from scipy.sparse.csgraph import connected_components
 
-from marsupial_search.controllers import DEFAULT_TEAM, make_team
+from marsupial_search.controllers import GREEDY_TEAM, make_team
 from marsupial_search.controllers.ctp import BlockageModel, CtpPlanner, cut_nodes, cut_off_counts
 from marsupial_search.controllers.ugv_timed_route import UgvTimedRouteConfig
 from marsupial_search.core import GraphKnowledge, TraversabilityGraph
@@ -134,6 +134,6 @@ def test_road_planner_is_checked():
 def test_ugv_ctp_route_finds_the_target_with_a_wrong_road_map(seed):
     cfg = dataclasses.replace(small(seed), road_unmapped_fraction=0.1, road_blocked_fraction=0.05)
     sc = resample_target(generate_scenario(cfg), np.random.default_rng(seed))
-    res = Simulator(sc).run(make_team({**DEFAULT_TEAM, "ugv0": "ugv_ctp_route"}))
+    res = Simulator(sc).run(make_team({**GREEDY_TEAM, "ugv0": "ugv_ctp_route"}))
     assert res.outcome == "found"
     assert res.summary()["rejected"] == 0

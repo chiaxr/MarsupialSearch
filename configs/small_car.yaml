@@ -1,9 +1,11 @@
-# The small map, searching for a car: the oracle against the default team (README results).
+# The small map, searching for a car: the greedy-tour team (GREEDY_TEAM) against the
+# default team (the near/far scouts). The README's results for this file compared the oracle,
+# joint_planner, with the greedy-tour team.
 # python scripts/compare.py     --config configs/small_car.yaml
 # python scripts/run_mission.py --config configs/small_car.yaml   # one mission per team
 teams:
-  - joint_planner
   - {ugv0: ugv_timed_route, uav0: uav_greedy_tour, uav1: uav_greedy_tour}
+  - {ugv0: ugv_timed_route, uav0: uav_near_scout, uav1: uav_far_scout}
 out: outputs/small_car
 
 scenario:
