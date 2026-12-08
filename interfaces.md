@@ -19,23 +19,22 @@ flowchart TB
         MOD --> PRIOR[["Environment prior §1.1"]]
         CAL[["Detector calibration §1.2"]]
         SPEC[["Platform specs §1.3"]]
+        CAL ~~~ SPEC
     end
 
-    CTRL["Search controllers<br/>one per robot"]
-
     subgraph ON["Online, every step"]
-        direction LR
         ROBOTS["Robot autonomy stacks<br/>UGV + 2 UAVs"] -->|images, pose| PERC["Perception<br/>detector, VLM"]
         PERC --> REP[["Reports §2.1–2.2<br/>targets, occlusion, roads"]]
         ROBOTS --> STATE[["State and events §2.3"]]
+        CTRL["Search controllers<br/>one per robot"]
+        REP --> CTRL
+        STATE --> CTRL
+        CTRL --> CMD[["Commands §3"]]
+        CMD --> ROBOTS
+        CTRL -.->|radio between robots| CTRL
     end
 
     OFF -->|once| CTRL
-    REP --> CTRL
-    STATE --> CTRL
-    CTRL --> CMD[["Commands §3"]]
-    CMD --> ROBOTS
-    CMD -.->|Transmit: radio to other robots| CTRL
 ```
 
 Double-bordered boxes are the interfaces in this document. One controller runs on each robot and
