@@ -1,0 +1,236 @@
+# TODO: bring the code in line with interfaces.md
+
+`interfaces.md` describes the deployment interface: what collaborators supply (occlusion map,
+visibility split, look-alike density, calibration), what perception reports online, and what the
+controllers consume. The models that turn these into the planners' maps are in `parameters.md`. The code still uses the simulator's own representation (tree cover, street
+canyon, a town mask from the terrain map, the class split in `TargetVisibility`) and builds the
+derived inputs inside the `sim` package, which deployment code must not import. This file lists
+the changes, roughly in order. Each item names where the code is today.
+
+Constraint throughout: the simulator's results must not change. Every refactor below should be
+checked against the current code on generated maps. See the equivalence test in §8.
+
+---
+
+## 1. An interface layer between the controller types and inter-module comms
+
+Add a package, e.g. `marsupial_search/interface/`, that sits between the outside world (offline
+map tools, perception, localisation, the dock, the radio) and the controller types in
+`marsupial_search/core/messages.py`. It depends on `core` only. `core` and `controllers` must not
+import it, and it must not import `sim`, `viz` or `realmap`.
+
+- [ ] **Input types** (what collaborators supply, matching interfaces.md §1):
+  - `OcclusionMap`: `degree` `(H, W)` float in $[0, 1]$, `occluder` `(H, W)` enum
+    `OccluderType {TREE, BUILDING, OTHER}`. Put the enum in `core/types.py` next to `Layer`.
+  - `VisibilitySplit`: per target class and occluder type, `(ground, air, both)` summing to 1.
+    Validate the sum on construction.
+  - `TargetClassSpec`: name, `air_p`, `ground_p`, the split per occluder type. Today these live in
+    `TargetVisibility` / `TARGET_VISIBILITY` in `sim/generator.py:309`.
+  - `DetectorCalibration`: `sigma_m`, `SightingScores`, clutter rate (per cell or per occluder
+    type: see §9), recall.
+  - `SiteInputs`: grid, prior, occlusion map, UGV graph, optional UAV graph, optional look-alike
+    density, optional no-fly mask (§4).
+- [ ] **One builder from inputs to `MissionSetup`**, e.g.
+  `build_mission_setup(site, target_class, robots, docking, calibration, ...) -> MissionSetup`.
+  It fills defaults for optional inputs (§4), derives `layer_fractions`, `detection` and
+  `sightings` (§3), validates shapes and units, and normalises the prior (§6). Both the simulator
+  and a deployment should go through it, so the two cannot drift apart.
+- [ ] **Online adapters** (perception and robot topics to controller types; §5):
+  - occlusion report + target detections + footprint → `LocalBeliefUpdate`;
+  - road findings + occlusion report → `TraversabilityUpdate` (including `hidden`);
+  - localisation, battery and dock state → `RobotState` and `Event`;
+  - `Command` → motion goals, dock requests and radio sends.
+
+  Keep them free of ROS: plain functions on plain types, with a thin ROS node elsewhere calling
+  them.
+- [ ] **Message schemas for the online reports** (interfaces.md §2.1, `occlusion`): `OcclusionReport` (query:
+  position or window, robot pose and viewpoint; per cell `degree`, `occluder`, `valid`),
+  plus whatever the target detector and road checker return.
+- [ ] **Radio payloads.** `core/radio.py` ships `PickleCodec`, which is unsafe across machines and
+  unversioned. Define schemas for the topics the policies use (`"status"`, `"book"`, `"sync"` in
+  `controllers/dock_booking.py:84`, and the UGV's sync ack in `ugv_timed_route.py`) and add a codec
+  for them (msgpack or protobuf). The `PayloadCodec` protocol already allows the swap.
+- [ ] **Import-boundary test.** Extend `tests/test_core_and_generator.py:18` (it bans `sim`, `viz`,
+  matplotlib) so `core` and `controllers` also cannot import `realmap` or the new package, and the
+  new package cannot import `sim`, `viz` or `realmap`.
+
+## 2. Occlusion map and visibility split in the code
+
+- [ ] Replace the simulator's `Occlusion` (`sim/visibility.py:47`: `canopy`, `canyon`,
+  `ground_veg_occlusion`, `air_p`, `ground_p`) with the new `OcclusionMap`, keeping the ground
+  truth in the simulator. Conversion from what the generator and map folders produce today:
+  - non-town cells: `TREE`, $o$ = `canopy`;
+  - town cells (`terrain == URBAN`): `BUILDING`, $o = 1 - \min(1,\ 1/(2\,\text{canyon}))$.
+- [ ] Move `ground_veg_occlusion` ($k$) to the sensor: a field on `SensorSpec` (default 0.3 for a
+  ground viewpoint). Move `air_p` and `ground_p` to `TargetClassSpec`.
+- [ ] Replace `TargetVisibility.urban_roof` / `urban_open` (`sim/generator.py:309`) with the split
+  per occluder type. Defaults: `TREE` $(1, 0, 0)$ for every class; `BUILDING` car $(1, 0, 0)$, hiker
+  $(0.8, 0.2, 0)$, building $(0, 0, 1)$; `OTHER` $(1, 0, 0)$.
+- [ ] Implement `OTHER` (no code handles it yet): permanent like `TREE`; from the air, nothing
+  beneath it; from the ground, no loss ($v_{\text{ground}} = 1$).
+- [ ] Map folders (`sim/map_dir.py`, `layers.npz` holds `canopy` and `canyon`): convert on load, or
+  store `degree` and `occluder` directly. Decide how the `canopy` edit (`map_dir.py:52`) maps
+  onto the new layers, and whether to add an `occluder` edit.
+- [ ] The map builder UI (`realmap/ui/`) draws tree cover; show the occlusion map instead.
+
+## 3. Move the builders into `core` (or the interface package)
+
+These derive what the planners read. All live in `sim` today.
+
+- [ ] **Layer fractions:** inline in `assemble_scenario`, `sim/generator.py:614`. Rewrite with the
+  per-type rules in parameters.md (*Occlusion model*): for `TREE` and `OTHER`, open part plus $o$ times the split;
+  for `BUILDING`, the split directly.
+- [ ] **Detection maps:** `detection_map`, `sim/visibility.py:67`. Rewrite with $v_{\text{air}}$
+  (0 under `TREE` and `OTHER`, $1 - o$ under `BUILDING`) and $v_{\text{ground}}$ ($1 - k\,o$ under
+  `TREE`, 1 otherwise).
+- [ ] **Recall factor:** `air_detection`, `sim/false_alarms.py:74`. Multiplies the air detection map by
+  the detector's recall.
+- [ ] **Road visibility:** `road_detection_map` and `road_observability`, `sim/visibility.py:83`.
+  From the air $1 - o$ for every type, from the ground 1.
+- [ ] **False-sighting model:** `sighting_model`, `sim/false_alarms.py:88`. Takes the look-alike
+  density map instead of `FalseAlarms.decoy_density`, so it no longer needs the simulator's ground
+  truth.
+- [ ] Keep thin wrappers in `sim` that call the moved functions, so the simulator keeps working.
+
+## 4. Defaults for optional inputs
+
+The builder of §1 fills these when the caller leaves them out. Each default should be logged, so
+a deployment knows what it is running with.
+
+- [ ] **UAV graph** (`graphs[UAV]`): the square grid of `_grid_graph`, `sim/generator.py:1113`,
+  spaced by `uav_grid_spacing` ($\sqrt{2}\times$ the smallest UAV sensor range). interfaces.md also
+  says the default respects no-fly zones, which the code does not have: add an optional no-fly
+  mask to `SiteInputs` and drop grid nodes (and edges) inside it.
+- [ ] **Rendezvous flags** (`graphs[UGV].rendezvous`): today `_rendezvous`,
+  `sim/generator.py:1201` (no cell within 25 m with tree cover over 0.1, nor in a town), or
+  `landing_open`, `sim/map_dir.py:492` (the 1 m obstruction raster from imagery). Restate the
+  generator's rule on the occlusion map: closed where $o >$ `rendezvous_max_occlusion` for `TREE` or
+  `OTHER`, or where the occluder is `BUILDING`. Keep the obstruction raster as an optional, finer
+  input when imagery exists. Do not carry over `_clear_for_rendezvous`
+  (`sim/generator.py:1214`): it edits the map to guarantee points and is simulator-only.
+- [ ] **Look-alike density** (default 0 per interfaces.md): with a zero density and a zero clutter
+  rate, the robot should get no `SightingModel` at all, so its sightings count as certain, which is
+  today's behaviour with `false_alarms: false`. With zero density but non-zero clutter, build a
+  model with clutter only.
+- [ ] **Detection for a robot not in `detection`**: `SensorSpec.layer_p()` everywhere (already the
+  behaviour in `core`; keep it).
+- [ ] **Visibility split for an unknown target class**: currently
+  `TargetVisibility(0, 0, 1, 1)` with all-`(1, 1, 1)` clutter weights (`sim/generator.py:1265`).
+  Pick an explicit default, e.g. ground only under every occluder, and warn.
+- [ ] **Calibration**: the `SightingScores` defaults and `sigma_m` = 15 m are placeholders. Warn when
+  a robot that may sight falsely runs on them.
+
+## 5. Online perception
+
+- [ ] `p_detect` from an `OcclusionReport` (interfaces.md §2.1, `occlusion`): the same per-type rules as §3, using
+  the reported $\hat o$ and type for cells with a valid report, and the prior occlusion map for
+  cells without one or with `valid` false.
+- [ ] **`occlusion` is optional** (interfaces.md §2.1). With no report, `p_detect` over the cells
+  in view is the prior `MissionSetup.detection[robot_id]` there, the same as every cell `valid`
+  false. The footprint then cannot come from the report's window, so the adapter computes it from
+  the robot's pose (`RobotState.position`) and `SensorSpec.range_m`, as the simulator does
+  (`grid.disk_window`, cells not in view last step; `sim/simulator.py:684-689`). Do it in the
+  adapter, so `LocalBeliefUpdate.p_detect` stays required and the controllers are unchanged.
+- [ ] **Infer `hidden` in the adapter** (interfaces.md §2.2; the VLM's `hidden` is optional). For
+  each node of the known UGV graph within sensor range of the robot's pose: from the air, hidden
+  if its cell's `degree` $\hat o$ exceeds `hidden_max_degree` or has `valid` false; with no
+  report, the prior occlusion map's $o$ against the same threshold; from the ground, never. Take
+  the union with the VLM's `hidden` (it can only add nodes). Add `hidden_max_degree` to the
+  config and calibrate it: the $\hat o$ above which the VLM cannot reliably judge a blockage. The
+  adapter also re-sends `hidden` per look, so the VLM need not track changes.
+- [ ] **Running occlusion map** (interfaces.md §5, "Occlusion reports act per look"). The adapter
+  keeps a copy of the prior occlusion map and overwrites a cell's `degree` and `occluder` with each
+  valid report. The fallbacks above (no report, `valid` false, `hidden` without a report) then
+  read this map instead of the prior, so a look without a report benefits from earlier ones.
+  Decide:
+  - Per robot, or shared by radio (a new topic, merged by latest time per cell)? Per robot first.
+  - Overwrite or average. A building's degree depends on the viewing angle, so one look's
+    $\hat o$ is a noisy estimate for the next; a running mean may suit `building`, the latest
+    value `tree` and `other`.
+  - Which viewpoint may update which type: the ground cannot judge how much street floor a look
+    from above sees, so ground reports should not overwrite a `building` degree.
+  - Whether the planners' `detection` maps (used to choose where to look) are rebuilt from it,
+    or only the per-look `p_detect`. Rebuilding changes plans mid-mission; start with `p_detect`.
+  It does not change the layer fractions (how much belief sits under trees); that stays a gap.
+  Update interfaces.md §5 when done.
+- [ ] The simulator should produce its per-look `p_detect` and `hidden` through the same functions
+  (from ground truth), so sim and deployment share one code path.
+- [ ] Newly found roads: decide what occlusion a node missing from the prior map gets before a
+  report arrives (today the generator's ground truth).
+
+## 6. `MissionSetup` and other type changes
+
+- [ ] **`MissionSetup.terrain`** (`core/messages.py:239`): no controller reads it. Remove it, or
+  make it optional, and keep the terrain map in `Scenario` for plots and statistics.
+- [ ] **Prior normalisation**: the builder should check `prior` is non-negative with a positive sum,
+  and normalise it. Today only the generator does (`_map_prior`, `sim/generator.py:733`).
+- [ ] **`confirm_test`**: parameters.md (*Mission settings*) specifies `"sighting"` for deployment. Keep `"range"` for
+  the simulator, but have the deployment builder refuse it.
+- [ ] **`SightingModel`**: unchanged, but document that its maps are derived (`decoys` from the
+  density, `false_alarms` = clutter + decoys).
+- [ ] Consider a `MissionSetup.target_class` field, so controllers and logs know which split and
+  factors were used.
+- [ ] **Merge certain detections into `sightings`** (interfaces.md §2.1). `LocalBeliefUpdate` today
+  has `detected` + `detection_xy` (certain, sent every step in view, robots without a
+  `SightingModel`) apart from `sightings` + `scores` (`core/messages.py:296`). Replace them with one
+  list of `(x, y, score, detected)`, each object reported once. Changes:
+  - `BeliefMap.apply` (`core/belief.py:158`): a `detected` sighting is the $F = 0$ limit of the
+    sighting update. Mass collapses onto the cells near $z$ as $p\,g\,m$ (with $g$ from `sigma_m`),
+    zero elsewhere, instead of leaving the mass alone and recording `detection_xy`. Accept it from
+    robots without a `SightingModel`, which today skip the sighting path. Keep `detection_xy` (or
+    an equivalent) for the radio status and sync (`belief.py:349`, `controllers/dock_booking.py:199`).
+  - The hard lead (`controllers/common.py:74`) and the sortie mask
+    (`controllers/sortie_planner.py:135`) read `detection_xy`; keep them working off the
+    certain sighting. Decide what happens if a later look with $p = 1$ empties the collapsed cells.
+  - Simulator (`sim/simulator.py:700-731`): emit one certain sighting per object instead of
+    `detected` every step, with position error. Mission results may shift slightly (the
+    detection now has position error); compare before and after.
+
+## 7. Simulator and generator
+
+- [ ] Generator: produce the occlusion map in the new form (or convert at the end of
+  `_occlusion`, `sim/generator.py:1177`), and the look-alike density map from
+  `decoys_per_km2` × terrain weights (`_false_alarms`, `sim/generator.py:1260`), then place decoys
+  from that map.
+- [ ] `Simulator` (`sim/simulator.py:264-311`, where `detection` and `sightings` are built): call the
+  interface builder instead of `detection_map`, `air_detection` and `sighting_model` directly.
+- [ ] Map folders: optional `lookalikes/<class>.npy` (per m²) and `occlusion.npz`; fall back to the
+  current layers when absent.
+- [ ] Plots (`viz/plot.py`): draw the occlusion map (degree, coloured by type) instead of the
+  tree-cover panel.
+
+## 8. Tests
+
+- [ ] **Equivalence test** for the new builders against today's code. On generated small maps with
+  `occlusion: true`, for `hiker` and `car` and a few seeds: convert canopy, canyon and the town mask
+  to (`degree`, `occluder`), build `layer_fractions`, every robot's `detection` and road
+  visibility with the new code, and compare with `Scenario.layer_fractions`,
+  `visibility.detection_map` and `visibility.road_detection_map` (`np.allclose`). This was checked
+  by hand on 2026-12-08 (small maps, seeds 0 and 3, no false alarms) and matched exactly.
+- [ ] Same with `false_alarms: true`, to cover the recall factor and `sighting_model` with a
+  density map.
+- [ ] Mission-level regression: run `scripts/compare.py` on a few seeds before and after; results
+  should be identical.
+- [ ] Defaults: a `SiteInputs` with every optional input missing builds a valid `MissionSetup`.
+- [ ] Validation: a split not summing to 1, a `degree` outside $[0, 1]$, an unknown occluder
+  value or a negative prior are rejected.
+- [ ] Online adapters: an `OcclusionReport` with `valid` false gives the prior-map `p_detect` there
+  and marks road nodes `hidden`; a node over `hidden_max_degree` is hidden; a VLM `hidden` node
+  stays hidden whatever the occlusion; no report and no VLM list still gives hidden nodes from the
+  prior map.
+
+## 9. Open decisions
+
+- **Clutter rate** is a per-terrain-class weight today (`TargetVisibility.clutter`, by road /
+  vegetation / urban). With terrain gone from the interface, either take it as a per-cell map in
+  `DetectorCalibration`, or key it by occluder type.
+- **Mixed cells** (street trees in town) have one occluder type. Fine for now (the code never
+  mixes), but real maps with imagery may want a rule for picking the dominant type.
+- **`OTHER`**: confirm the placeholder behaviour (opaque from above, no loss from below) with the
+  people who will supply it.
+- **Online correction of the layer fractions** (interfaces.md §5) is out of scope: online occlusion
+  reports change only `p_detect` and `hidden`.
+- **Removing a prior-map rendezvous flag online** (an obstructed landing spot): would need a way
+  to clear flags in `TraversabilityUpdate`. Not in scope unless needed.
+- **No-fly zones** for the UAV graph: also affect `GoToPoint` targets and the UAV planners, not
+  just the default grid. Scope separately.

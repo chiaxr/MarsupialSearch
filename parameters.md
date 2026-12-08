@@ -7,6 +7,10 @@ its current default, what it does and the evidence for it. The focus is the scou
 `controllers.md` explains each mechanism (its *Tried and removed* section records what was cut
 and why).
 
+The last sections (from *Mission settings* on) cover the models behind the deployment inputs of
+`interfaces.md`: how the occlusion map, visibility split, look-alike density and detector
+calibration become the planners' `layer_fractions`, `detection` and `sightings`.
+
 **Size.** The scout team's YAML takes **66 settings** under 41 distinct names: the UGV policy
 takes 31, the near scout 19 and the far scout 16. Before the trim it took 111 under 69 names.
 
@@ -117,6 +121,112 @@ The frontier reward default (250) applies to its planner too; it was not measure
 - **UGV:** `rendezvous_slack_s`, unless the CTP planner is on.
 
 The config classes inherit from one shared base, so every policy accepts these keys.
+
+## Mission settings (`MissionSetup`)
+
+| setting | default | use |
+|---|---|---|
+| `confirmers` | the UGV | robots whose detection ends the mission |
+| `confirm_test` | `sighting` for deployment (`range` in the simulator) | a confirmer ends the mission when it sights the target, so its misses count; a missed confirmation pass is retried up to `pursue_passes` times |
+| `use_scores` (`SightingModel`) | true | weigh each sighting's score, or only that it was made |
+| `cue` (`SightingModel`) | false | treat sightings as places to check, not as evidence |
+
+The controller-side priors are in the tables above: the CTP blockage prior (`block_prior`,
+`block_prior_weight`, `max_cutoff_fraction`) and the sighting thresholds (`lead_pursue_p`,
+`lead_drop_p`).
+
+## Occlusion model
+
+Turns the occlusion map and visibility split (`interfaces.md` §1.1) into `layer_fractions` and
+per-robot `detection` maps, and the online occlusion reports (§2.1) into `p_detect` and `hidden`.
+The model is fixed for now: changing it means changing the builders, not the interface. The
+split's shares map to the layers as ground only → `GROUND`, air only → `AERIAL`, both → `SHARED`.
+
+| param | group | default | use |
+|---|---|---|---|
+| `air_p` ($a$) | target class | car 1, hiker 0.8 | per-look factor from the air |
+| `ground_p` ($g$) | target class | 1 | per-look factor from the ground |
+| `viewpoint` | `SensorSpec` | UAV `air`, UGV `ground` | which rules below apply |
+| `layer_p()` ($p_l$) | `SensorSpec` | 1 on visible layers, 0 otherwise | the sensor's own per-look detection probability |
+| `ground_veg_occlusion` ($k$) | sensor | 0.3 | from the ground, the share of tree occlusion that still hides a look |
+| recall $r_T$ | detector calibration | 0.9 (1 for robots that never sight falsely) | the detector's recall on the target |
+
+Rules by occluder type, with $o$ the occlusion degree:
+
+| | `tree` | `building` | `other` |
+|---|---|---|---|
+| What $o$ is | permanent: share of the cell under the occluder | per look: how often a look from the air misses the street floor | as `tree` |
+| Seen from the air beneath it ($v_{\text{air}}$) | 0 | $1 - o$ | 0 |
+| Seen from the ground past it ($v_{\text{ground}}$) | $1 - k\,o$ | 1 | 1 |
+| Road node made out from the air | $1 - o$ | $1 - o$ | $1 - o$ |
+
+`other` (bridges, awnings, tarps) is a placeholder; nothing in the code uses it yet.
+
+**Layer fractions**, with $s$ the split for the cell's type. For `tree` and `other`:
+
+$$\lambda_{\text{SHARED}} = (1 - o) + o\,s_{\text{both}}, \quad \lambda_{\text{AERIAL}} = o\,s_{\text{air}}, \quad \lambda_{\text{GROUND}} = o\,s_{\text{ground}}$$
+
+For `building`, the split directly: $\lambda = (s_{\text{both}}, s_{\text{air}}, s_{\text{ground}})$.
+Building occlusion is per look, not permanent, so UAV passes gradually clear street level.
+
+**Detection maps.** From the air:
+
+$$d_{\text{SHARED}} = d_{\text{AERIAL}} = p\,a\,r_T, \quad d_{\text{GROUND}} = p\,a\,r_T\,v_{\text{air}}$$
+
+From the ground, on `SHARED` and `GROUND` ($d_{\text{AERIAL}} = 0$): $d_l = p_l\,g\,v_{\text{ground}}$.
+
+Online, the same rules give `p_detect` from a report's $\hat o$ and type; cells with `valid` false use the prior occlusion map.
+From the air a road node is `hidden` when its cell's $\hat o$ (the prior $o$ without a report) is
+over `hidden_max_degree`, set in calibration, or `valid` is false, or the VLM lists it as hidden.
+From the ground a node is always made out unless the VLM lists it.
+
+**Builders.** `detection_map` and `road_detection_map` in `sim/visibility.py`, the layer
+fractions in `sim/generator.py`. The code stores the occlusion map as `canopy` (tree $o$),
+`canyon` (building $o = 1 - \min(1, 1/(2\,\text{canyon}))$) and a town mask; the building split is
+`TargetVisibility.urban_roof` and `urban_open`. With those conversions the rules above reproduce
+the code. They must move into `core` before deployment (TODO.md §3).
+
+## Detector calibration placeholders
+
+The defaults in code, per robot that may sight falsely and per target class. Measure them for the
+real detector.
+
+| param | default | use |
+|---|---|---|
+| `sigma_m` | 15 m | sighting position error, std per axis |
+| `scores.threshold`, `scores.noise` | 0, 1 | a sighting is reported when its score clears the threshold; look-to-look noise |
+| `scores.target` | 1.28 | target's mean score; recall $r_T = \Phi((\mu_T - \text{threshold})/\text{noise}) = 0.9$ |
+| `scores.decoy`, `decoy_spread` | 0.5, 0.5 | look-alikes' mean scores; sets the decoy recall $r_D$ |
+| `scores.clutter`, `clutter_spread` | −1, 0.5 | clutter's scores (shadows, glints) |
+| clutter rate | 0.5 per km² per look | transient false sightings that clear the threshold |
+
+## False-sighting model (`SightingModel`)
+
+Built per robot from the look-alike density $\rho$ (`interfaces.md` §1.1), the calibration and the
+derived maps ($\lambda$, $d$). Per cell, per m² per look:
+
+$$\text{inView}_c = \frac{\sum_l \lambda_{l,c}\, d_{l,c}}{r_T}, \quad \text{decoys}_c = \rho_c\,\text{inView}_c\,r_D, \quad \text{false\_alarms}_c = \text{clutter}_c + \text{decoys}_c$$
+
+`checkable` (cue mode only) marks where a robot that never sights falsely can detect the target.
+The builder is `sighting_model` in `sim/false_alarms.py`, also to move into `core`. A zero density
+and zero clutter means no `SightingModel`: the robot's sightings count as certain.
+
+### Look-alike density from the prior
+
+If the target is a typical member of its look-alike class (a sought car is parked where cars
+park), look-alikes are spread like the prior less its uniform floor $\pi_0$:
+
+$$\rho_c = \rho_{\text{hot}} \cdot \frac{\max(\pi_c - \pi_0,\ 0)}{\pi_{\text{hot}} - \pi_0}$$
+
+with $\pi_{\text{hot}}$ the prior in its high areas (a high quantile) and $\rho_{\text{hot}}$ a
+physical density there (a full lot holds about one car per 25 m², times its occupancy). The prior
+gives the shape, not the scale; $\rho_{\text{hot}}$ has to be supplied. Where look-alikes dominate,
+a sighting's weight then barely depends on the prior, since more look-alikes cancel a higher prior.
+
+It fails when the prior holds more than look-alikes (a last-known position), when the target is a
+rare member of its class (scale $\rho_{\text{hot}}$ by that share), or when look-alikes sit where
+the target cannot be (prior zero there). The alternative is to count look-alikes in orthoimagery
+with a detector.
 
 ## Changes since the first inventory (2026-11-24)
 

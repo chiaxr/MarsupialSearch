@@ -1,0 +1,172 @@
+# Interfaces
+
+Module interfaces for the marsupial robot team, both inter-module and inter-robot:
+
+- **Offline inputs** (§1), once at mission start: the environment prior, detector calibration and
+  platform specs.
+- **Online inputs** (§2), every step: target, occlusion and road reports from perception, and
+  robot state from each robot's autonomy stack.
+- **Outputs** (§3): commands to each robot's autonomy stack, and radio messages between robots.
+
+The types are in `marsupial_search/core/messages.py`. Controller settings, and the models that turn
+these inputs into the planners' internal maps, are in [parameters.md](parameters.md).
+
+```mermaid
+flowchart TB
+    subgraph OFF["Offline, before the mission"]
+        direction LR
+        SRC["Imagery, OSM roads,<br/>supplied graphs"] --> MOD["VLM / SAM 3,<br/>map edits"]
+        MOD --> PRIOR[["Environment prior §1.1"]]
+        CAL[["Detector calibration §1.2"]]
+        SPEC[["Platform specs §1.3"]]
+    end
+
+    CTRL["Search controllers<br/>one per robot"]
+
+    subgraph ON["Online, every step"]
+        direction LR
+        ROBOTS["Robot autonomy stacks<br/>UGV + 2 UAVs"] -->|images, pose| PERC["Perception<br/>detector, VLM"]
+        PERC --> REP[["Reports §2.1–2.2<br/>targets, occlusion, roads"]]
+        ROBOTS --> STATE[["State and events §2.3"]]
+    end
+
+    OFF -->|once| CTRL
+    REP --> CTRL
+    STATE --> CTRL
+    CTRL --> CMD[["Commands §3"]]
+    CMD --> ROBOTS
+    CMD -.->|Transmit: radio to other robots| CTRL
+```
+
+Double-bordered boxes are the interfaces in this document. One controller runs on each robot and
+learns about the others only by radio. No VLM runs online yet; VLMs and SAM 3 are used offline for
+the prior and road checks.
+
+---
+
+## 1. Offline inputs (once, at mission start)
+
+Grid arrays are `(H, W)`, indexed `[row, col]` with rows along $+y$ and columns along $+x$;
+positions are in metres in the map frame (`GridSpec`: origin, resolution, shape).
+
+### 1.1 Environment prior (estimated offline from imagery / OSM / VLMs)
+
+| Input | Field | Type / shape | Meaning | Source |
+|---|---|---|---|---|
+| Target belief | `prior` | `(H, W)` float, $\ge 0$   | $P(\text{target in cell})$ for target class(es) (§4). | Map prior or semantic label masks for the target class (e.g. car → road, parking, urban) |
+| Occlusion map | (input to `layer_fractions`, `detection`; [parameters.md](parameters.md#occlusion-model)) | Two `(H, W)` layers: `degree` float in $[0, 1]$; `occluder` enum (`tree`, `building`, `other`) | Whether there is occlusion in the cell, how much, and of what type (one type per cell). `degree` $o$ means, by type: `tree` and `other`: the share of the cell's ground under the occluder. `building`: the share of the street floor hidden from a look from above. Open ground is `tree` or `other` with $o = 0$. Not specific to a target class or robot. | Tree cover from imagery (NDVI, or excess green without NIR) or OSM tree tags. For `building` cells, from a 3D city models with building height, possibly considering sensor incidence angles and building heights. |
+| Visibility split | (input to `layer_fractions`; [parameters.md](parameters.md#occlusion-model)) | Per target class and occluder type: three shares $(s_{\text{ground}}, s_{\text{air}}, s_{\text{both}})$, summing to 1 | Where a target that is in among the occluder can be seen from: from the ground only (under trees, at street level), from the air only (on a roof), or from both. Not per cell. This is where the target can be seen from at all, not a per-look detection probability (those are derived; [parameters.md](parameters.md#occlusion-model)) | Judgement or data on the target class. Defaults: `tree` $(1, 0, 0)$ for every class; `building` car $(1, 0, 0)$, hiker $(0.8, 0.2, 0)$; `other` $(1, 0, 0)$ |
+| UGV traversability graph | `graphs[RobotType.UGV]` | `TraversabilityGraph`: `positions (N, 2)`, `edges (E, 2)`, `blocked (N,)` bool, `rendezvous (N,)` bool | Road map on which the UGV may drive. Nodes should be at most one UGV sensor range apart. Blocked nodes keep their index but lose their edges. `edges` are tuples of node-id pairs (symmetric). `rendezvous` flags the nodes where a UAV can land and take off (open ground). | OSM roads (`roads.geojson`) or a supplied waypoint graph, plus `edits.geojson`. Rendezvous flags are optional: if not provided, generated from the occlusion map |
+| UAV traversability graph<br>(optional) | `graphs[RobotType.UAV]` | `TraversabilityGraph` | Square grid that UAV tours are planned on, spaced $\sqrt{2}\times$ the smallest UAV sensor range. | If not provided, generated based on UAV sensor footprint and no-fly-zones (`uav_grid_spacing`) |
+| Look-alike density<br>(optional) | (input to `sightings`; [parameters.md](parameters.md#false-sighting-model-sightingmodel)) | `(H, W)` float, look-alikes per m² | Density of persistent things a high UAV may mistake for the target: parked cars for a car, rocks and people for a hiker. Specific to the target class. | Derive it from the prior ([parameters.md](parameters.md#look-alike-density-from-the-prior)) or count look-alikes in imagery. Defaults to 0, i.e. no look-alikes. |
+
+The planners do not read the occlusion map, visibility split or density directly. They are turned
+into per-layer detection maps and a false-sighting model; see [parameters.md](parameters.md#occlusion-model).
+
+### 1.2 Detector calibration
+
+Needed for each detector that may sight falsely (a UAV flying high), per target class. Measure it
+on the real detector. Sightings reported with `detected` true (§2.1) need none: they are taken as
+certain, so their acceptance test needs its own false-positive check.
+
+| Input | Meaning |
+|---|---|
+| Position error `sigma_m` | Std per axis of a sighting's position (m) |
+| Score model (`SightingScores`) | Reporting threshold, look-to-look score noise, and the mean score of the target, of look-alikes and of clutter. Sets the recall on each |
+| Clutter rate | Transient false sightings (shadows, glints) per m² per look, per cell or terrain class |
+
+### 1.3 Platform specs
+
+| Input | Meaning |
+|---|---|
+| Robots (`RobotSpec`) | Per robot: type (UGV or UAV), speed, battery capacity and power use (idle, per metre), sensor range and viewpoint (air or ground) |
+| Dock (`DockingSpec`) | Dock, undock and battery-swap times; landing tolerance; whether the UGV may move during a swap; whether UAVs land only at rendezvous nodes |
+| Radio (`radio_range_m`) | Link range per robot type |
+| Control period (`dt`) | Seconds between controller steps |
+
+---
+
+## 2. Online inputs (every step)
+
+Perception sends one report per robot per step, covering the cells and road nodes that came into
+view. Each controller gets its own robot's reports and its radio inbox.
+
+### 2.1 Target reports (`LocalBeliefUpdate`)
+
+| Input | Field | Type / shape | Meaning | Source |
+|---|---|---|---|---|
+| Header | `robot_id`, `robot_type`, `time` | `str`, `RobotType` (`UGV`, `UAV`), float (s) | Who looked, and when | Robot autonomy stack |
+| Window<br>(with `occlusion`) | `row0`, `col0` | int, int | Top-left cell on the global grid of the window that `occlusion` covers; its size `(h, w)` is that of `occlusion`. The cells newly in view come from the robot's pose and sensor range, not from the window | Grid placement of the report |
+| Occlusion report<br>(optional) | `occlusion` | `(h, w, 3)`: three `(h, w)` layers, `degree` float in $[0, 1]$; `occluder` enum (`tree`, `building`, `other`); `valid` bool | Per cell in the window, from this image. `degree` $\hat o$ and `occluder` as in the occlusion map (§1.1). `valid` false if the cell is uncertain; such cells fall back on the prior occlusion map. If the report is omitted, every cell in view falls back on the prior occlusion map, as if all were `valid` false. The adapter turns this into the look's detection probability per layer ([parameters.md](parameters.md#occlusion-model)) | VLM, per queried cell or patch |
+| Target sightings | `sightings` | List of `(x, y, score, detected)`: float (m), float (m), float, bool | One per object made out in this look, each reported once (track objects across frames). `(x, y)`: the bounding box centre projected onto the ground, in the map frame. `score`: the box's class confidence (e.g. its logit) on the calibrated scale (§1.2); a box is reported when it clears the threshold. `detected`: true if the sighting is certain, which pins the target there; false if it may be a look-alike or clutter, so the belief weighs it by its score | Object detector. `detected` from a verification step: a UGV close-up, or a low UAV pass with a VLM check |
+
+### 2.2 Road reports (`TraversabilityUpdate`)
+
+`blocked`, `new_nodes`, `new_edges` and `rendezvous` are sent the first time a robot sees a change
+from the prior UGV graph; `hidden` is per look.
+
+| Input | Field | Type / shape | Meaning | Source |
+|---|---|---|---|---|
+| Header | `robot_id`, `time`, `graph` | `str`, float (s), `RobotType` | Who saw it, when, and which graph it refers to (always `UGV`) | Robot autonomy stack |
+| Blocked nodes | `blocked` | Tuple of int node ids | Nodes a vehicle cannot pass, prior or new | VLM: can a vehicle pass this node? |
+| New nodes | `new_nodes` | Dict of {int id → `(x, y)` float (m)} | Drivable road missing from the prior map. Ids continue after the prior graph's node count. New nodes should include predicted ones beyond the sensor range (otherwise the newly added node may already be considered visited just by observing it).    | VLM or road segmentation: drivable ground not on the map |
+| New edges | `new_edges` | Tuple of `(u, v)` int node-id pairs | Each new node's edges. | As above: where the new road leads |
+| Hidden nodes<br>(optional) | `hidden` | Tuple of int node ids | Nodes in range whose traversability could not be determined based on this look. A node in range that is not reported hidden counts as observed to be traversable.   | Optional, VLM's road check: nodes where it could not see the road surface (vehicles parked over it, smoke, shadow, glare, image edge) |
+| New rendezvous | `rendezvous` | List of int node ids (new nodes only) | New nodes where a UAV can land and take off | VLM: landing-zone check |
+
+Prior-map rendezvous flags are not re-checked online.
+
+### 2.3 Robot state and events (from each robot's autonomy stack)
+
+| Message | Content |
+|---|---|
+| `RobotState` | Position, mode (active, docking, docked, undocking, depleted), energy, graph node and path progress, which UAV is docked on which UGV |
+| `Event` | Required: dock and undock started, done, aborted. Optional: path blocked, command rejected, battery depleted |
+
+Ending the mission once the target is confirmed is up to mission supervision.
+
+---
+
+## 3. Outputs (commands)
+
+Each controller returns one command per step, or a motion command plus radio messages.
+
+| Command | Meaning |
+|---|---|
+| `FollowPath(nodes)` | UGV: drive along graph nodes, starting at or next to the current node |
+| `GoToPoint(xy)` | UAV: fly to a point |
+| `Hold` | Stop (UAV: hover) |
+| `Dock(ugv_id)` | UAV: land on the UGV (within tolerance, UGV stopped, dock free, at a rendezvous node) |
+| `Undock` | UAV: take off once the swap is done and the UGV is stopped |
+| `Transmit(topic, payload, to)` | Radio broadcast or unicast, no acknowledgement. The codec is swappable (msgpack, protobuf, ROS) |
+
+---
+
+## 4. Scale of the prior
+
+- **One target:** normalise `prior` to sum to 1. The scale does not change decisions, but all
+  robots must use the same one.
+- **Several targets or classes:** read the prior as an intensity (expected targets per cell), one
+  map per class with its own calibration. The scale then matters for sightings, stop rules and
+  class weights. Not implemented yet.
+- **"Maybe no target"** is not supported: a prior summing to less than 1 is renormalised.
+
+---
+
+## 5. Gaps
+
+- **Occlusion reports act per look, not on the map.** The `occlusion` field (§2.1) sets how much
+  that one look counts, and which road nodes it marks hidden. It does not update the prior
+  occlusion map, so the next look without a report falls back on the prior again. Nor does it
+  change how much of a cell's belief sits under trees: that split is fixed at start. So a UAV's
+  tree-occlusion report has no effect, and a prior that underestimates tree cover lets UAV passes
+  clear belief that is really hidden.
+- **The prior and visibility split are fixed at start.** Semantics seen mid-mission (an unmapped
+  parking lot, say) do not change the target belief's prior.
+- **Blockages are per node, binary and permanent.** No edge blockages, partial passability or
+  traversal costs.
+- **The planners trust their calibration.** An overconfident occlusion report, prior occlusion map
+  or detector calibration clears ground too early or chases false sightings. Validate on the real
+  detector first.
+- **Offline VLM answers have been weak** (README §1.7). Benchmark any online semantic estimate
+  before trusting it.
