@@ -201,6 +201,48 @@ class TraversabilityGraph:
         return [], np.inf
 
 
+class BlockageDetours:
+    """What a blocked road node costs a robot that finds it from the node before (README §1.6): per
+    node that could be blocked (blocking it leaves the largest part of the map whole but for itself, as
+    the generator blocks them) and pair of its neighbours (u, w), the detour excess
+    ``d_{G-v}(u, w) - d(u, v) - d(v, w)``; and the mean edge length (metres of road per node passed)."""
+
+    def __init__(self, spacing_m: float, detours_m: np.ndarray):
+        self.spacing_m = float(spacing_m)
+        self.detours_m = np.asarray(detours_m, dtype=float)
+
+    @property
+    def ratio(self) -> float:
+        """Mean detour excess in node spacings: a blocked share p makes a drive 1 + p·ratio as long."""
+        return float(self.detours_m.mean() / self.spacing_m) if len(self.detours_m) and self.spacing_m > 0 else 0.0
+
+    @classmethod
+    def of(cls, graph: TraversabilityGraph) -> "BlockageDetours":
+        csr = graph.csr.tocsr()
+        n = graph.n_nodes
+        _, comp = connected_components(csr, directed=False)
+        sizes = np.bincount(comp) if n else np.zeros(1, int)
+        main, part = sizes.max(), sizes.argmax()
+        out = []
+        for v in range(n):
+            nb = csr.indices[csr.indptr[v]:csr.indptr[v + 1]]
+            if len(nb) < 2 or comp[v] != part:
+                continue  # a dead end (no way passes through it), or off the largest part
+            keep = np.ones(n, bool)
+            keep[v] = False
+            sub = csr[keep][:, keep]
+            _, c = connected_components(sub, directed=False)
+            if np.bincount(c).max() < main - 1:
+                continue  # blocking it would cut off part of the map: it is never blocked
+            idx = np.cumsum(keep) - 1
+            d = dijkstra(sub, directed=False, indices=idx[nb])[:, idx[nb]]
+            w = csr[v, nb].toarray().ravel()
+            i, j = np.triu_indices(len(nb), 1)
+            out.append(d[i, j] - w[i] - w[j])
+        return cls(graph.lengths.mean() if len(graph.lengths) else 0.0,
+                   np.concatenate(out) if out else np.zeros(0))
+
+
 class GraphKnowledge:
     """A prior graph plus the mismatches found so far: nodes found blocked, and nodes and edges
     missing from the prior, with the missing nodes found to be rendezvous points (``rendezvous``;

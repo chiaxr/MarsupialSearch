@@ -16,7 +16,7 @@ import numpy as np
 
 from scipy.special import ndtr
 
-from .graph import TraversabilityGraph
+from .graph import BlockageDetours, TraversabilityGraph
 from .grid import GridSpec
 from .types import N_LAYERS, Layer, RobotMode, RobotType
 
@@ -51,21 +51,77 @@ class RendezvousReach:
     slows (the UGV leaves its route for them).
     ``hard_m``: half a UAV's flight on a full battery less its reserve, flying at full speed, in UGV
     driving: one UAV is always in the air (the dock takes one), so past this the UGV cannot get out and
-    back before it lands. UAVs run flat, or the UGV keeps turning back and the search stalls."""
+    back before it lands. UAVs run flat, or the UGV keeps turning back and the search stalls.
+
+    With road blockages (a share ``blocked_fraction`` of the road nodes, found from the node before),
+    each blocked node met on the way costs its detour excess (:class:`~.graph.BlockageDetours`), so both
+    limits shrink: by ``1 + p·ratio`` (the mean drive), or with ``confidence`` to the largest gap whose
+    drive stays within the limit that often. ``loss_per_flight``: an upper bound on the share of UAV
+    flights lost to blockages, at any spacing: the UGV meets them while a UAV waits for it at a booked
+    landing, and a UAV out of radio contact runs flat once the detours add up to more than its slack and
+    reserve. In the missions it held, 5-10 times too high (the UGV meets fewer, it skips part of its
+    route, and a UAV in contact is met elsewhere)."""
 
     soft_m: float
     hard_m: float
+    loss_per_flight: float = 0.0
 
 
 def rendezvous_reach(ugv_speed: float, uav_speed: float, uav_energy: EnergySpec, reserve_fraction: float,
-                     slack_s: float) -> RendezvousReach:
+                     slack_s: float, blocked_fraction: float = 0.0, detours: Optional[BlockageDetours] = None,
+                     confidence: Optional[float] = None, samples: int = 20_000) -> RendezvousReach:
     """:class:`RendezvousReach` from the robots' speeds, a UAV's battery, the energy it keeps in hand at
-    landing (``reserve_fraction`` of its capacity) and the hover it budgets per landing (``slack_s``)."""
+    landing (``reserve_fraction`` of its capacity) and the hover it budgets per landing (``slack_s``).
+
+    With ``blocked_fraction`` > 0, ``detours`` (``BlockageDetours.of(road map)``) gives what a blocked
+    node costs. Blocked nodes met on a drive of g metres are Poisson with mean p·g / spacing, each costing
+    a detour drawn from ``detours``. ``confidence`` None: the limits over ``1 + p·ratio``; else the largest
+    gap (to 5 m) whose drive is within the limit with that probability (``samples`` draws, fixed seed)."""
     e = uav_energy
     reserve = reserve_fraction * e.capacity
     hover_s = reserve / e.idle_power if e.idle_power > 0 else np.inf
     flight_s = (e.capacity - reserve) / (e.idle_power + e.energy_per_m * uav_speed)
-    return RendezvousReach(soft_m=ugv_speed * (slack_s + hover_s), hard_m=ugv_speed * 0.5 * flight_s)
+    soft, hard = ugv_speed * (slack_s + hover_s), ugv_speed * 0.5 * flight_s
+    p = blocked_fraction
+    if p <= 0 or detours is None or not len(detours.detours_m) or detours.spacing_m <= 0:
+        if p > 0 and detours is None:
+            raise ValueError("a blocked fraction needs the map's detours (BlockageDetours.of)")
+        return RendezvousReach(soft_m=soft, hard_m=hard)
+    draws = _CompoundPoisson(p / detours.spacing_m, detours.detours_m, samples)
+    loss = draws.tail(ugv_speed * flight_s, soft)
+    if confidence is None:
+        k = 1.0 + p * detours.ratio
+        return RendezvousReach(soft_m=soft / k, hard_m=hard / k, loss_per_flight=loss)
+
+    def largest(limit: float) -> float:
+        lo, hi = 0.0, limit  # the drive is never shorter than the gap
+        if draws.tail(lo, limit - lo) > 1.0 - confidence:
+            return 0.0
+        while hi - lo > 5.0:
+            mid = 0.5 * (lo + hi)
+            lo, hi = (mid, hi) if draws.tail(mid, limit - mid) <= 1.0 - confidence else (lo, mid)
+        return lo
+
+    return RendezvousReach(soft_m=largest(soft), hard_m=largest(hard), loss_per_flight=loss)
+
+
+class _CompoundPoisson:
+    """Sums of detours over a Poisson number of blocked nodes met per metre driven at ``rate``, with
+    common random numbers across distances (so a longer drive never draws a shorter sum)."""
+
+    def __init__(self, rate: float, detours: np.ndarray, samples: int):
+        rng = np.random.default_rng(0)
+        self.rate, self.u = rate, rng.random(samples)
+        self.detours, self.rng, self.cum = detours, rng, np.zeros((samples, 1))
+
+    def tail(self, metres: float, excess: float) -> float:
+        """P(the detours met on a drive of ``metres`` add up to more than ``excess``)."""
+        from scipy.stats import poisson
+        n = poisson.ppf(self.u, self.rate * metres).astype(int)
+        if n.max() >= self.cum.shape[1]:  # draw more detours per sample
+            more = self.detours[self.rng.integers(0, len(self.detours), (len(self.u), n.max() + 1 - self.cum.shape[1]))]
+            self.cum = np.hstack([self.cum, self.cum[:, -1:] + np.cumsum(more, axis=1)])
+        return float(np.mean(self.cum[np.arange(len(n)), n] > excess))
 
 
 @dataclass(frozen=True)

@@ -263,3 +263,42 @@ def test_rendezvous_reach_follows_the_speeds_and_battery():
     assert big.hard_m == pytest.approx(2 * r.hard_m) and big.soft_m > r.soft_m
     assert rendezvous_reach(10.0, 10.0, e, 0.1, 90.0).hard_m == pytest.approx(2 * r.hard_m)
     assert rendezvous_reach(5.0, 10.0, e, 0.0, 0.0).soft_m == 0.0
+
+
+def test_blockage_detours_measure_the_way_round_each_node_that_may_be_blocked():
+    from marsupial_search.core import BlockageDetours
+    # A-B-C along the bottom, a loop A-D-E-C above it, and a spur C-F.
+    xy = [(0, 0), (100, 0), (200, 0), (0, 100), (200, 100), (300, 0)]
+    A, B, C, D, E, F = range(6)
+    g = TraversabilityGraph(np.array(xy, float), np.array([(A, B), (B, C), (A, D), (D, E), (E, C), (C, F)]))
+    d = BlockageDetours.of(g)
+    # B: A-D-E-C (400 m) for A-B-C (200 m); A: B-C-E-D (400 m) for B-A-D (200 m); D and E: no longer.
+    # C is never blocked (it would cut off F), and F is a dead end: no way passes through it.
+    assert sorted(d.detours_m) == pytest.approx([0.0, 0.0, 200.0, 200.0])
+    assert d.spacing_m == pytest.approx(700 / 6)
+    assert d.ratio == pytest.approx(100 / (700 / 6))
+
+
+def test_rendezvous_reach_with_blockages():
+    from marsupial_search.core import BlockageDetours, EnergySpec, rendezvous_reach
+    e = EnergySpec(capacity=2000, idle_power=1.0, energy_per_m=0.04)
+    clear = rendezvous_reach(5.0, 10.0, e, 0.1, 90.0)
+    d = BlockageDetours(50.0, np.array([100.0, 300.0, 2000.0]))  # ratio 16
+    with pytest.raises(ValueError):
+        rendezvous_reach(5.0, 10.0, e, 0.1, 90.0, blocked_fraction=0.05)
+    assert rendezvous_reach(5.0, 10.0, e, 0.1, 90.0, 0.0, d) == clear
+    r = rendezvous_reach(5.0, 10.0, e, 0.1, 90.0, 0.05, d)
+    assert r.soft_m == pytest.approx(clear.soft_m / 1.8) and r.hard_m == pytest.approx(clear.hard_m / 1.8)
+    # With confidence: the drive (gap + detours met) stays within the limit that often; stricter asks less.
+    q = rendezvous_reach(5.0, 10.0, e, 0.1, 90.0, 0.05, d, confidence=0.9)
+    q2 = rendezvous_reach(5.0, 10.0, e, 0.1, 90.0, 0.02, d, confidence=0.9)
+    assert 0 < q.soft_m < q2.soft_m < clear.soft_m and q.hard_m < q2.hard_m < clear.hard_m
+    assert rendezvous_reach(5.0, 10.0, e, 0.1, 90.0, 0.05, d, confidence=0.99).soft_m < q.soft_m
+    # Losses: every detour longer than the slack and reserve (1450 m) loses a UAV out of contact, so the
+    # bound is the chance of meeting one in a flight's driving (6429 m): 1 - exp(-p W / spacing).
+    long = BlockageDetours(50.0, np.array([2000.0]))
+    w = 5.0 * 1800 / 1.4
+    for p in (0.002, 0.01):
+        assert rendezvous_reach(5.0, 10.0, e, 0.1, 90.0, p, long).loss_per_flight == \
+            pytest.approx(1 - np.exp(-p * w / 50.0), abs=0.01)
+    assert r.loss_per_flight > rendezvous_reach(5.0, 10.0, e, 0.1, 90.0, 0.01, d).loss_per_flight > 0

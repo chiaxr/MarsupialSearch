@@ -5,7 +5,7 @@ Nothing in this package (or :mod:`marsupial_search.controllers`) may import :mod
 
 from .belief import BeliefMap
 from .controller import MissionController
-from .graph import GraphKnowledge, TraversabilityGraph
+from .graph import BlockageDetours, GraphKnowledge, TraversabilityGraph
 from .grid import GridSpec
 from .messages import (
     Command,

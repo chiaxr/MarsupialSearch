@@ -470,6 +470,52 @@ point (gaps of 6–11 km) 5 of 16 missions never found the target in 6 h. No UAV
 Each mission is paired with the same map and target with every point kept; the means are per bin of
 longest gap (≤ 1, 1–1.5, 1.5–2, 2–3, 3–4 and over 4 km: 22, 30, 16, 28, 12 and 20 missions).
 
+**With road blockages** (`rendezvous_reach(..., blocked_fraction, detours, confidence)`). The UGV
+finds a blocked node from the node before it and goes round, so each one it meets costs its *detour
+excess* $\Delta$, the extra length of the shortest way round it. `BlockageDetours.of(road map)` measures
+$\Delta$ for every node the generator may block (not one that would cut off part of the map; dead ends
+cost nothing) and pair of its neighbours, and $\bar s$, the mean edge length. A drive of $g$ metres passes
+about $g/\bar s$ nodes, each blocked with probability $p$ (`road_blocked_fraction`), so it is on average
+$g\,(1 + p\,\bar\Delta/\bar s)$ long, and both limits shrink by that factor. On the large maps
+$\bar s$ = 47.5 m and $\bar\Delta$ = 742 m (median 296 m: a town block; the rest long rural loops), so
+$\bar\Delta/\bar s$ = 15.6. With `confidence` the limit is instead the largest gap whose drive stays
+within it that often (blocked nodes met are Poisson, each costing a detour drawn from the map's):
+
+| $p$ | soft | hard | soft, 90 % | hard, 90 % |
+|---|---|---|---|---|
+| 0 | 1450 m | 3214 m | 1450 m | 3214 m |
+| 1 % | 1254 | 2780 | 1075 | 2275 |
+| 2 % | 1105 | 2450 | 825 | 1675 |
+| 5 % | 815 | 1806 | 450 | 950 |
+| 10 % | 566 | 1255 | 250 | 575 |
+
+Driving the UGV from 120,000 road nodes to the nearest rendezvous point as it drives (the shortest way
+on the map as known, planning again at each blocked node found; 20 large maps, points thinned to 6
+spacings), the drive was 1.15–1.22 times the prior gap at 1 % (1.16 predicted), 1.26–1.37 at 2 % (1.31)
+and 1.52–1.82 at 5 % (1.78), with the tails as predicted; at 10 % 1.9–2.3 (2.56: blockages sharing a
+way round make it too high, so on the safe side).
+
+The spacing is not what blockages cost the missions, though: UAVs lost. 660 target-free 3 h missions
+of the near and far scouts (20 large maps; $p$ from 0 to 10 %; points thinned to a longest gap of 500 m
+to 3.2 km, or all kept) lost no UAV at $p$ = 0 in about 1,600 flights, at any spacing. With blockages
+1.5–3.7 % of flights ran flat at 1 %, 2–5.6 % at 2 %, 4.5–9.4 % at 5 % and 7–22 % at 10 %, with no trend
+in the spacing, and keeping every point did not help. A blockage found during a flight makes the UGV
+late for the booked landing; a UAV out of radio contact waits there, and runs flat once the lateness
+passes its slack and reserve ($B = g_{soft}$, 1450 m of driving): flights the re-routes made 290 s late
+or more were lost 32 % of the time, against 0.3 % with none. `loss_per_flight` bounds this from the
+parameters: the share of flights in which the detours met while the UGV drives one flight
+($W = v_{ugv}T_f$, 6.4 km; Poisson, mean $pW/\bar s$) add up to more than $B$. It held in every
+condition, but 5–10 times too high (22 % at 1 %, 90 % at 5 %). Measured, the UGV met 0.5–0.7 of the
+blockages it counts (the UAVs see many first), only 3–5 % of re-routes made a landing more than 1450 m
+late (the UGV may skip part of its route; 9–26 % of the detours are that long), and 30–45 % of the
+UAVs concerned were in radio contact and met elsewhere: together 2.0, 4.6, 8.0 and 13.9 % lost per
+flight at 1, 2, 5 and 10 %, as seen. These depend on the controllers, not on the parameters. In the same
+runs the search slowed steadily with the gap rather than past $g_{soft}$ (at $p$ = 0, +6 min at 0.8 km,
++11 at 1.45 km, +14 at 2.2 km on the time to find up to 3 h), and with blockages too noisily (±3 min) to
+place a limit.
+
+![The drive to the nearest rendezvous point against the gap, with the prediction; and the share of UAV flights lost against the blocked share, one dot per spacing, with the bound](docs/media/rendezvous_blockages.svg)
+
 ### 1.7 Real maps
 
 A scenario can run on a real place instead of a generated map: `scenario: {base: real, map_dir:
