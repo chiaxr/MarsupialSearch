@@ -99,19 +99,18 @@ view. Each controller gets its own robot's reports and its radio inbox.
 | Target sightings | `sightings` | One per object made out in this look, each reported once (track objects across frames). <br><br>List of `(x, y, score, detected)`:<br>`x`, `y`: float (m). The bounding box centre projected onto the ground, in the map frame<br>`score`: float. The box's class confidence (e.g. its logit) on the calibrated scale (§1.2); a box is reported when it clears the threshold<br>`detected`: bool. True if the sighting is certain, which pins the target there; false if it may be a look-alike or clutter, so the belief weighs it by its score | Object detector. `detected` from a verification step: a UGV close-up, or a low UAV pass with a VLM check |
 | Occlusion report<br>(optional) | `occlusion` | The occlusion seen in this look, per cell. The adapter turns it into the look's detection probability per layer ([parameters.md](parameters.md#occlusion-model)). If omitted, every cell in view falls back on the prior occlusion map, as if all were `valid` false. The cells newly in view come from the robot's pose and sensor range, not from the window.<br><br> `(row0, col0, grid)`:<br>`row0`, `col0`: int. Top-left cell on the global grid of the window the report covers<br>`grid`: `(h, w, 3)`. The window's cells, with layers:<br>&nbsp;&nbsp;`degree`: float in $[0, 1]$. $\hat o$, as in the occlusion map (§1.1)<br>&nbsp;&nbsp;`occlusion_type`: enum (`tree`, `building`, `other`)<br>&nbsp;&nbsp;`valid`: bool. False if the cell is uncertain; it then falls back on the prior occlusion map | VLM, per queried cell or patch; the window placed on the grid from the robot's pose |
 
-### 2.2 Road reports (`TraversabilityUpdate`)
+### 2.2 Road reports (to `TraversabilityUpdate`)
 
-`blocked`, `new_nodes`, `new_edges` and `rendezvous` are sent the first time a robot sees a change
-from the prior UGV graph; `hidden` is per look.
+The VLM reports road geometry and does not keep track of node ids. It names nodes already in the prior map by the ids, and refers to new nodes by keys local to the report. The controller module assigns the global ids, and associates reported nodes by position to ones in the prior map or those previously reported (by self or other robots).
 
 | Input | Field | Description | Source |
 |---|---|---|---|
 | Header | `robot_id`, `time`, `graph` | Who saw it, when, and which graph it refers to.<br>`robot_id`: `str`<br>`time`: float (s)<br>`graph`: `RobotType`, always `UGV` | Robot autonomy stack |
-| Blocked nodes | `blocked` | Nodes a vehicle cannot pass, prior or new.<br>Tuple of int node ids | VLM: can a vehicle pass this node? |
-| New nodes | `new_nodes` | Drivable road missing from the prior map. Ids continue after the prior graph's node count. New nodes should include predicted ones beyond the sensor range (otherwise the newly added node may already be considered visited just by observing it).<br>Dict of {int id → `(x, y)` float (m)} | VLM or road segmentation: drivable ground not on the map |
-| New edges | `new_edges` | Each new node's edges.<br>Tuple of `(u, v)` int node-id pairs | As above: where the new road leads |
-| New rendezvous | `rendezvous` | New nodes where a UAV can land and take off.<br>List of int node ids (new nodes only) | VLM: landing-zone check |
-| Hidden nodes<br>(optional) | `hidden` | Nodes in range whose traversability could not be determined based on this look. A node in range that is not reported hidden counts as observed to be traversable.<br>Tuple of int node ids | Optional, VLM's road check: nodes where it could not see the road surface (vehicles parked over it, smoke, shadow, glare, image edge) |
+| Blocked nodes | `blocked` | Nodes a vehicle cannot pass, on the map or new.<br>List of node refs: an int id for a node already on the map, or the `str` key of a node in `new_nodes` | VLM: can a vehicle pass this node? |
+| New nodes | `new_nodes` | Drivable road missing from the map. Should include predicted nodes beyond the sensor range (otherwise the newly added node may already be considered visited just by observing it). A node within a radius of a known node is taken to be that node.<br>Dict of {`str` local key → `(x, y)` float (m)}; keys need only be unique within this report | VLM or road segmentation: drivable ground not on the map |
+| New edges | `new_edges` | Each new node's edges, to other new nodes or to nodes on the map.<br>List of `(u, v)` pairs of node refs: an int id for a node already on the map, or the `str` key of a node in `new_nodes` | As above: where the new road leads |
+| New rendezvous | `rendezvous` | New nodes where a UAV can land and take off.<br>List of `str` local keys (new nodes only) | VLM: landing-zone check |
+| Hidden nodes<br>(optional) | `hidden` | Nodes in range whose traversability could not be determined based on this look. A node in range that is not reported hidden counts as observed to be traversable.<br>List of node refs: an int id for a node already on the map, or the `str` key of a node in `new_nodes` | Optional, VLM's road check: nodes where it could not see the road surface (vehicles parked over it, smoke, shadow, glare, image edge) |
 
 Prior-map rendezvous flags are not re-checked online.
 

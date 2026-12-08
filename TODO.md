@@ -37,7 +37,8 @@ import it, and it must not import `sim`, `viz` or `realmap`.
   and a deployment should go through it, so the two cannot drift apart.
 - [ ] **Online adapters** (perception and robot topics to controller types; §5):
   - occlusion report + target detections + footprint → `LocalBeliefUpdate`;
-  - road findings + occlusion report → `TraversabilityUpdate` (including `hidden`);
+  - road report (local keys, §5) + occlusion report → `TraversabilityUpdate` (global ids,
+    including `hidden`);
   - localisation, battery and dock state → `RobotState` and `Event`;
   - `Command` → motion goals, dock requests and radio sends.
 
@@ -153,6 +154,31 @@ a deployment knows what it is running with.
     or only the per-look `p_detect`. Rebuilding changes plans mid-mission; start with `p_detect`.
   It does not change the layer fractions (how much belief sits under trees); that stays a gap.
   Update interfaces.md §5 when done.
+- [ ] **Node ids for new roads** (interfaces.md §2.2). The VLM's road report names known nodes by
+  id and new ones by `str` keys local to the report; the adapter turns it into a
+  `TraversabilityUpdate` with global ids. Today `new_nodes` ids are expected to continue after
+  the prior's `n_nodes`, unique across robots, which only the simulator can guarantee (its true
+  graph already holds every unmapped node). Steps:
+  - **Query.** Give the VLM the known nodes in range (prior plus `GraphKnowledge` finds) with
+    their ids and positions, so it can answer `blocked` / `hidden` per node.
+  - **Snap.** A reported new node within `merge_radius_m` of a known node (blocked or not)
+    is that node: rewrite its key to the known id. Edges then reuse it. Suggested default: half
+    the UGV graph's node spacing. Drop changes already in `GraphKnowledge`.
+  - **Assign.** Otherwise give it id $n_{\text{prior}} + kR + r$: robot index $r$ of $R$
+    (from `MissionSetup.robots`, in a fixed order), its $k$-th new node. No two robots collide,
+    with no coordination. `TraversabilityGraph.with_changes` (`core/graph.py:100`) indexes dense
+    arrays by id and makes skipped ids blocked placeholders, so the gaps (at most $R - 1$ per
+    node) stay cheap; check that nothing counts placeholders as real nodes (node counts,
+    coverage, frontier rewards).
+  - **Merge duplicates.** Two robots may find the same road before they sync. When finds arrive
+    by radio (`GraphKnowledge.add`, `core/graph.py:275`), a new node within `merge_radius_m` of a
+    different known new node is an alias: keep the lower id, rewrite edges, `blocked`,
+    `rendezvous` and `hidden` to it, and keep the alias table so later messages naming the other
+    id still resolve. All robots must reach the same choice (lowest id wins), whatever order
+    messages arrive in. Until merged, a duplicate is a short parallel road: mostly harmless, but
+    it adds a frontier reward.
+  - `GraphKnowledge.add` today keeps the first position per id (`setdefault`), so a collision
+    silently drops one robot's node; after this change a collision is a bug, so assert on it.
 - [ ] The simulator should produce its per-look `p_detect` and `hidden` through the same functions
   (from ground truth), so sim and deployment share one code path.
 - [ ] Newly found roads: decide what occlusion a node missing from the prior map gets before a
@@ -218,6 +244,9 @@ a deployment knows what it is running with.
   and marks road nodes `hidden`; a node over `hidden_max_degree` is hidden; a VLM `hidden` node
   stays hidden whatever the occlusion; no report and no VLM list still gives hidden nodes from the
   prior map.
+- [ ] Road reports: two robots reporting the same new road before syncing end with one set of
+  nodes after the radio exchange, whatever the message order; ids never collide; a re-reported
+  road adds nothing; a node within `merge_radius_m` of a prior node snaps to it.
 
 ## 9. Open decisions
 
@@ -232,5 +261,12 @@ a deployment knows what it is running with.
   reports change only `p_detect` and `hidden`.
 - **Removing a prior-map rendezvous flag online** (an obstructed landing spot): would need a way
   to clear flags in `TraversabilityUpdate`. Not in scope unless needed.
+- **Road reports as polylines**: the VLM could report a new road as a polyline, and the adapter
+  place nodes along it at the graph's spacing (at most one UGV sensor range apart, interfaces.md
+  §1.1), including predicted ones beyond view. Less for the VLM to get right; decide once the
+  node-key form is working.
+- **Merge radius vs real junctions**: two genuinely distinct nodes closer than `merge_radius_m`
+  (a fork right after a junction) would be merged. Fine at half the node spacing; revisit if
+  roads are dense.
 - **No-fly zones** for the UAV graph: also affect `GoToPoint` targets and the UAV planners, not
   just the default grid. Scope separately.
