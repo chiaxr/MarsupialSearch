@@ -227,16 +227,23 @@ a deployment knows what it is running with.
 
 ## 8. Tests
 
-- [ ] **Equivalence test** for the new builders against today's code. On generated small maps with
-  `occlusion: true`, for `hiker` and `car` and a few seeds: convert canopy, canyon and the town mask
-  to (`degree`, `occlusion_type`), build `layer_fractions`, every robot's `detection` and road
-  visibility with the new code, and compare with `Scenario.layer_fractions`,
-  `visibility.detection_map` and `visibility.road_detection_map` (`np.allclose`). This was checked
-  by hand on 2026-12-08 (small maps, seeds 0 and 3, no false alarms) and matched exactly.
-- [ ] Same with `false_alarms: true`, to cover the recall factor and `sighting_model` with a
-  density map.
-- [ ] Mission-level regression: run `scripts/compare.py` on a few seeds before and after; results
-  should be identical.
+- [x] **Equivalence test** for the new builders against today's code:
+  `tests/test_occlusion_equivalence.py`. On generated small maps with `occlusion: true` (seeds 0,
+  3, 7; `car`, `hiker`, `building`; also with uav0 at street level and road-map mismatch), it
+  converts canopy, canyon and the town mask to (`degree`, `occlusion_type`), applies the rules of
+  parameters.md, and compares with `Scenario.layer_fractions`, every robot's detection map
+  (`robot_sensing`) and `visibility.road_detection_map`. All match to 1e-12. The rules are
+  written out in the test (`_ref_*`); when §3 moves the builders, call them there instead.
+- [x] Same with `false_alarms: true` (with and without uav0 as confirmer), covering the recall
+  factor and `sighting_model` with `decoy_density` as the look-alike density.
+- [ ] Mission-level regression: after each refactor, run `scripts/compare.py` with
+  `configs/small_hiker_occluded.yaml` and `configs/small_car_false_alarms.yaml` (their 10 maps, 2
+  targets, both teams: 40 missions each, under a minute)
+  with `--out outputs/regression_after/<config>`, then
+  `python scripts/regression_diff.py outputs/regression_baseline outputs/regression_after`; it
+  must report `identical`. The baseline, from commit c9e6faa, is in `outputs/regression_baseline/`
+  (git-ignored: local only). Two runs of it on the same code matched exactly (missions are
+  deterministic apart from wall-clock columns, which the diff skips).
 - [ ] Defaults: a `SiteInputs` with every optional input missing builds a valid `MissionSetup`.
 - [ ] Validation: a split not summing to 1, a `degree` outside $[0, 1]$, an unknown occluder
   value or a negative prior are rejected.
