@@ -78,8 +78,12 @@ from .radio import _SIZE_KEYS as _RADIO_SIZE_KEYS
 from .radio import _STAT_KEYS as _RADIO_STAT_KEYS
 from .radio import RadioChannel, RadioConfig
 from .scenario import Scenario
-from .false_alarms import SightingBelief, air_detection, draw_score, sighting_model, sights_wrongly
-from .visibility import detection_map, road_observability
+from marsupial_search.core import OcclusionType
+from marsupial_search.interface import GROUND_ONLY, SightingOptions, SiteInputs, TargetClassSpec, build_mission_setup
+from marsupial_search.interface.setup import robot_sensing as setup_sensing
+
+from .false_alarms import SightingBelief, calibration, draw_score
+from .visibility import occlusion_map, road_observability
 
 _EPS = 1e-9
 _SIGHTING_KEYS = ("sightings_target", "sightings_decoy", "sightings_clutter")  # per robot with false sightings
@@ -260,18 +264,43 @@ class MissionResult:
         return out
 
 
+def scenario_site(scenario: Scenario) -> SiteInputs:
+    """The scenario as the interface's site inputs: the robots' map (graphs, prior), the true
+    occlusion (``None`` in the occlusion-free mode) and the true look-alike density."""
+    occ = None if scenario.occlusion is None else occlusion_map(scenario.terrain, scenario.occlusion)
+    fa = scenario.false_alarms
+    return SiteInputs(grid=scenario.grid, prior=scenario.prior, occlusion=occ,
+                      ugv_graph=scenario.graphs[RobotType.UGV], uav_graph=scenario.graphs.get(RobotType.UAV),
+                      lookalike_density=None if fa is None else fa.decoy_density)
+
+
+def scenario_target(scenario: Scenario) -> TargetClassSpec:
+    """The target class's per-look factors, from the scenario's occlusion. Its split is not used:
+    the simulator gives the layer fractions its generator drew (``Scenario.layer_fractions``)."""
+    occ = scenario.occlusion
+    return TargetClassSpec("scenario", air_p=1.0 if occ is None else occ.air_p,
+                           ground_p=1.0 if occ is None else occ.ground_p,
+                           split={t: GROUND_ONLY for t in OcclusionType})
+
+
+def _sensing_args(scenario: Scenario) -> dict:
+    """What :func:`marsupial_search.interface.setup.robot_sensing` and ``build_mission_setup`` take
+    from the scenario: per robot, the true detector calibration (every robot, with false alarms: the
+    builder keeps those that look from the air and do not confirm)."""
+    fa = scenario.false_alarms
+    k = scenario.occlusion.ground_veg_occlusion if scenario.occlusion is not None else 0.0
+    return dict(calibrations={} if fa is None else {rid: calibration(fa) for rid in scenario.robots},
+                ground_veg_occlusion=k)
+
+
 def robot_sensing(scenario: Scenario, confirmers: tuple[str, ...]) -> tuple[dict[str, np.ndarray], dict]:
     """Per robot, layer and cell: the chance a look detects the target (true terrain and occlusion;
     from the air, with false sightings, never certain); and the robots with false sightings, with
-    their :class:`~marsupial_search.core.SightingModel`."""
-    fa = scenario.false_alarms
-    detection = {rid: detection_map(spec, scenario.terrain, scenario.occlusion) for rid, spec in scenario.robots.items()}
-    models = {}
-    for rid, spec in scenario.robots.items():
-        if sights_wrongly(spec, fa, confirmers):
-            detection[rid] = air_detection(detection[rid], fa)
-            models[rid] = sighting_model(detection[rid], scenario.layer_fractions, fa)
-    return detection, models
+    their :class:`~marsupial_search.core.SightingModel` (the truth: what the simulator draws from)."""
+    site, args = scenario_site(scenario), _sensing_args(scenario)
+    return setup_sensing(scenario.robots, scenario.layer_fractions, site.occlusion, scenario_target(scenario),
+                         args["calibrations"], site.lookalike_density, confirmers,
+                         ground_veg_occlusion=args["ground_veg_occlusion"], omit_empty=False)
 
 
 def confirmers_of(scenario: Scenario, config: SimConfig) -> tuple[str, ...]:
@@ -302,14 +331,19 @@ class Simulator:
             raise ValueError(f"confirm_by: no robots {sorted(unknown)} in scenario {scenario.name!r}")
         confirmers = confirmers_of(scenario, self.config)
         self._detection, self._models = robot_sensing(scenario, confirmers)  # the true models: the truth's belief
-        close = [p for rid, p in self._detection.items() if rid not in self._models]  # the robots that check
-        checkable = np.max(close, axis=0) > 0 if close else None
-        assumed = {rid: sighting_model(self._detection[rid], scenario.layer_fractions, scenario.false_alarms,
-                                       self.config.sighting_belief, checkable) for rid in self._models}
-        self.setup: MissionSetup = dataclasses.replace(
-            scenario.mission_setup(self.config.dt), radio_range_m=ranges, confirmers=confirmers,
-            confirm_test=self.config.confirm_test, detection={rid: p.copy() for rid, p in self._detection.items()},
-            sightings=assumed)
+        belief = self.config.sighting_belief
+        if self._models and belief.mode not in ("weigh", "cue"):
+            raise ValueError(f"sighting_belief.mode must be 'weigh' or 'cue', got {belief.mode!r}")
+        # What the robots get: the same builder as a deployment, with the simulator's ground truth.
+        setup = build_mission_setup(
+            scenario_site(scenario), scenario_target(scenario), scenario.robots, scenario.docking, self.config.dt,
+            confirmers=confirmers, confirm_test=self.config.confirm_test, radio_range_m=ranges,
+            sighting=SightingOptions(scale=belief.false_alarm_scale, use_scores=belief.use_scores,
+                                     cue=belief.mode == "cue"),
+            layer_fractions=scenario.layer_fractions.copy(), allow_range_test=True, fill_rendezvous=False,
+            omit_empty_sighting_models=False, **_sensing_args(scenario))
+        terrain = scenario.terrain if scenario.map_terrain is None else scenario.map_terrain
+        self.setup: MissionSetup = dataclasses.replace(setup, terrain=terrain.copy())
         self.reset()
 
     # ------------------------------------------------------------------ setup

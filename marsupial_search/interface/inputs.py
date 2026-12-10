@@ -169,7 +169,9 @@ class SiteInputs:
 
     grid: GridSpec
     prior: np.ndarray  # (H, W) P(target in cell), >= 0 with a positive sum; need not be normalised
-    occlusion: OcclusionMap
+    # None: no occlusion model (the simulator's occlusion-free mode): every robot detects with its
+    # sensor's own probability, and the builder needs the layer fractions given.
+    occlusion: Optional[OcclusionMap]
     ugv_graph: TraversabilityGraph
     uav_graph: Optional[TraversabilityGraph] = None  # default: a square grid (uav_grid_spacing)
     lookalike_density: Optional[np.ndarray] = None  # (H, W) look-alikes per m²; default 0
@@ -181,7 +183,7 @@ class SiteInputs:
         if (prior < 0).any() or prior.sum() <= 0:
             raise ValueError("prior must be non-negative with a positive sum")
         object.__setattr__(self, "prior", prior)
-        if self.occlusion.shape != shape:
+        if self.occlusion is not None and self.occlusion.shape != shape:
             raise ValueError(f"occlusion map has shape {self.occlusion.shape}, the grid {shape}")
         if self.lookalike_density is not None:
             rho = _field("lookalike_density", self.lookalike_density, shape)

@@ -15,3 +15,4 @@ from .inputs import (
     TargetClassSpec,
     VisibilitySplit,
 )
+from .setup import SightingOptions, build_mission_setup, default_target_class, target_class

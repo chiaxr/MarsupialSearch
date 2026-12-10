@@ -34,11 +34,16 @@ import it, and it must not import `sim`, `viz` or `realmap`.
     type: see §9), recall.
   - `SiteInputs`: grid, prior, occlusion map, UGV graph, optional UAV graph, optional look-alike
     density, optional no-fly mask (§4).
-- [ ] **One builder from inputs to `MissionSetup`**, e.g.
+- [x] **One builder from inputs to `MissionSetup`**, e.g.
   `build_mission_setup(site, target_class, robots, docking, calibration, ...) -> MissionSetup`.
   It fills defaults for optional inputs (§4), derives `layer_fractions`, `detection` and
   `sightings` (§3), validates shapes and units, and normalises the prior (§6). Both the simulator
   and a deployment should go through it, so the two cannot drift apart.
+  Done: `build_mission_setup` in `marsupial_search/interface/setup.py` (tests:
+  `tests/test_mission_setup.py`, including that a deployment given the simulator's inputs gets its
+  `MissionSetup` bit for bit). The simulator goes through it with four simulator-only keywords:
+  `layer_fractions` (its occlusion-free mode has no occlusion map), `allow_range_test`,
+  `fill_rendezvous=False` and `omit_empty_sighting_models=False`.
 - [ ] **Online adapters** (perception and robot topics to controller types; §5):
   - occlusion report + target detections + footprint → `LocalBeliefUpdate`;
   - road report (local keys, §5) + occlusion report → `TraversabilityUpdate` (global ids,
@@ -108,28 +113,38 @@ regression (§8) is identical: all 80 missions match the baseline.
 The builder of §1 fills these when the caller leaves them out. Each default should be logged, so
 a deployment knows what it is running with.
 
-- [ ] **UAV graph** (`graphs[UAV]`): the square grid of `_grid_graph`, `sim/generator.py:1113`,
+- [x] **UAV graph** (`graphs[UAV]`): the square grid of `_grid_graph`, `sim/generator.py:1113`,
   spaced by `uav_grid_spacing` ($\sqrt{2}\times$ the smallest UAV sensor range). interfaces.md also
   says the default respects no-fly zones, which the code does not have: add an optional no-fly
   mask to `SiteInputs` and drop grid nodes (and edges) inside it.
-- [ ] **Rendezvous flags** (`graphs[UGV].rendezvous`): today `_rendezvous`,
+  Done: `interface.setup.square_grid_graph` (the generator's `_grid_graph` now calls it) and
+  `without_cells` for `SiteInputs.no_fly`.
+- [x] **Rendezvous flags** (`graphs[UGV].rendezvous`): today `_rendezvous`,
   `sim/generator.py:1201` (no cell within 25 m with tree cover over 0.1, nor in a town), or
   `landing_open`, `sim/map_dir.py:492` (the 1 m obstruction raster from imagery). Restate the
   generator's rule on the occlusion map: closed where $o >$ `rendezvous_max_occlusion` for `TREE` or
   `OTHER`, or where the occluder is `BUILDING`. Keep the obstruction raster as an optional, finer
   input when imagery exists. Do not carry over `_clear_for_rendezvous`
   (`sim/generator.py:1214`): it edits the map to guarantee points and is simulator-only.
-- [ ] **Look-alike density** (default 0 per interfaces.md): with a zero density and a zero clutter
+  Done for the occlusion-map rule (`interface.setup.rendezvous_flags`, equal to `_rendezvous` on
+  generated maps), applied when the UGV graph has no rendezvous node. Still open: the obstruction
+  raster as an optional finer input.
+- [x] **Look-alike density** (default 0 per interfaces.md): with a zero density and a zero clutter
   rate, the robot should get no `SightingModel` at all, so its sightings count as certain, which is
   today's behaviour with `false_alarms: false`. With zero density but non-zero clutter, build a
   model with clutter only.
-- [ ] **Detection for a robot not in `detection`**: `SensorSpec.layer_p()` everywhere (already the
+- [x] **Detection for a robot not in `detection`**: `SensorSpec.layer_p()` everywhere (already the
   behaviour in `core`; keep it).
-- [ ] **Visibility split for an unknown target class**: currently
+  The builder gives every robot a detection map anyway.
+- [x] **Visibility split for an unknown target class**: currently
   `TargetVisibility(0, 0, 1, 1)` with all-`(1, 1, 1)` clutter weights (`sim/generator.py:1265`).
   Pick an explicit default, e.g. ground only under every occluder, and warn.
-- [ ] **Calibration**: the `SightingScores` defaults and `sigma_m` = 15 m are placeholders. Warn when
+  Done: `interface.setup.target_class(name)` falls back to `default_target_class` (ground only
+  everywhere) with a warning. The generator keeps its own fallback until §2.
+- [x] **Calibration**: the `SightingScores` defaults and `sigma_m` = 15 m are placeholders. Warn when
   a robot that may sight falsely runs on them.
+  Done when no calibrations are given (every robot that may sight falsely gets the placeholders,
+  with a warning). Calibrations given explicitly are not checked against the placeholders.
 
 ## 5. Online perception
 
@@ -196,12 +211,17 @@ a deployment knows what it is running with.
 
 ## 6. `MissionSetup` and other type changes
 
-- [ ] **`MissionSetup.terrain`** (`core/messages.py:239`): no controller reads it. Remove it, or
+- [x] **`MissionSetup.terrain`** (`core/messages.py:239`): no controller reads it. Remove it, or
   make it optional, and keep the terrain map in `Scenario` for plots and statistics.
-- [ ] **Prior normalisation**: the builder should check `prior` is non-negative with a positive sum,
+  Done: optional, last, `None` from the builder; the simulator still sets it (tests and plots read
+  it).
+- [x] **Prior normalisation**: the builder should check `prior` is non-negative with a positive sum,
   and normalise it. Today only the generator does (`_map_prior`, `sim/generator.py:733`).
-- [ ] **`confirm_test`**: parameters.md (*Mission settings*) specifies `"sighting"` for deployment. Keep `"range"` for
+  Done in the builder (`SiteInputs` checks the values; a prior already summing to 1 within 1e-9 is
+  kept as given, so the simulator's is unchanged).
+- [x] **`confirm_test`**: parameters.md (*Mission settings*) specifies `"sighting"` for deployment. Keep `"range"` for
   the simulator, but have the deployment builder refuse it.
+  Done: `build_mission_setup` refuses `"range"` unless `allow_range_test`.
 - [ ] **`SightingModel`**: unchanged, but document that its maps are derived (`decoys` from the
   density, `false_alarms` = clutter + decoys).
 - [ ] Consider a `MissionSetup.target_class` field, so controllers and logs know which split and
@@ -228,8 +248,10 @@ a deployment knows what it is running with.
   `_occlusion`, `sim/generator.py:1177`), and the look-alike density map from
   `decoys_per_km2` × terrain weights (`_false_alarms`, `sim/generator.py:1260`), then place decoys
   from that map.
-- [ ] `Simulator` (`sim/simulator.py:264-311`, where `detection` and `sightings` are built): call the
+- [x] `Simulator` (`sim/simulator.py:264-311`, where `detection` and `sightings` are built): call the
   interface builder instead of `detection_map`, `air_detection` and `sighting_model` directly.
+  Done: `Simulator.__init__` calls `build_mission_setup`; `sim.simulator.robot_sensing` (the truth
+  the simulator draws from) calls `interface.setup.robot_sensing`.
 - [ ] Map folders: optional `lookalikes/<class>.npy` (per m²) and `occlusion.npz`; fall back to the
   current layers when absent.
 - [ ] Plots (`viz/plot.py`): draw the occlusion map (degree, coloured by type) instead of the

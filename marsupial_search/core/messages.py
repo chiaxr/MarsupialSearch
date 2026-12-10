@@ -236,7 +236,6 @@ class MissionSetup:
     """Static information available to the team at mission start."""
 
     grid: GridSpec
-    terrain: np.ndarray  # (H, W) of Terrain values
     layer_fractions: np.ndarray  # (N_LAYERS, H, W): split of each cell's mass across layers
     prior: np.ndarray  # (H, W) global prior P(target in cell), sums to 1
     graphs: dict[RobotType, TraversabilityGraph]
@@ -257,6 +256,9 @@ class MissionSetup:
     # Per robot whose sightings may be false or off (a UAV flying high): how (SightingModel). Its sightings
     # come as LocalBeliefUpdate.sightings. A robot not in it: a sighting is certain (``detected``).
     sightings: dict[str, SightingModel] = field(default_factory=dict)
+    # (H, W) of Terrain values, for plots and statistics; no controller reads it (None: not known,
+    # as in a deployment).
+    terrain: Optional[np.ndarray] = None
 
     def robots_of(self, robot_type: RobotType) -> list[str]:
         return [rid for rid, spec in self.robots.items() if spec.robot_type == robot_type]

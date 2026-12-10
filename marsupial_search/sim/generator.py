@@ -114,6 +114,7 @@ from marsupial_search.core import (
 from marsupial_search.controllers.sortie_planner import SortieConfig
 from marsupial_search.interface import GROUND_ONLY, TargetClassSpec, VisibilitySplit
 from marsupial_search.interface import maps
+from marsupial_search.interface.setup import square_grid_graph
 
 from .false_alarms import FalseAlarms
 from .scenario import MapMismatch, RobotInit, Scenario
@@ -1121,25 +1122,8 @@ def _main_part(road: TraversabilityGraph) -> np.ndarray:
 
 
 def _grid_graph(size_m: tuple[float, float], spacing: float) -> TraversabilityGraph:
-    W, H = size_m
-
-    def axis(L):  # centred so both map borders get the same margin
-        n = int(np.ceil(L / spacing))
-        return (L - (n - 1) * spacing) / 2 + spacing * np.arange(n)
-
-    xs, ys = axis(W), axis(H)
-    nx_, ny_ = len(xs), len(ys)
-    XX, YY = np.meshgrid(xs, ys)
-    pos = np.stack([XX.ravel(), YY.ravel()], axis=1)
-    idx = np.arange(nx_ * ny_).reshape(ny_, nx_)
-    edges = []
-    for dr, dc in ((0, 1), (1, 0), (1, 1), (1, -1)):
-        r0, r1 = max(0, -dr), ny_ - max(0, dr)
-        c0, c1 = max(0, -dc), nx_ - max(0, dc)
-        a = idx[r0:r1, c0:c1]
-        b = idx[r0 + dr : r1 + dr, c0 + dc : c1 + dc]
-        edges.append(np.stack([a.ravel(), b.ravel()], axis=1))
-    return TraversabilityGraph(pos, np.concatenate(edges), name="uav_grid")
+    """The UAV grid over the map (from the origin): the deployment's default (``interface.setup``)."""
+    return square_grid_graph((0.0, 0.0), size_m, spacing)
 
 
 def _semantic_prior(grid: GridSpec, truth: np.ndarray, cfg: ScenarioConfig, rng) -> np.ndarray:
