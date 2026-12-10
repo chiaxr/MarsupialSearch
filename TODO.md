@@ -80,22 +80,28 @@ import it, and it must not import `sim`, `viz` or `realmap`.
 
 ## 3. Move the builders into `core` (or the interface package)
 
-These derive what the planners read. All live in `sim` today.
+Done: they are in `marsupial_search/interface/maps.py`, on the `OcclusionMap` and
+`DetectorCalibration` of §1, and `sim` calls them through thin wrappers that keep their
+signatures. `sim.visibility.occlusion_map` converts the simulator's canopy, canyon and town
+mask (it refuses tree cover in a town cell, which no map has today: §9, mixed cells), and
+`sim.generator.target_class` turns `TargetVisibility` into a `TargetClassSpec`.
 
-- [ ] **Layer fractions:** inline in `assemble_scenario`, `sim/generator.py:614`. Rewrite with the
-  per-type rules in parameters.md (*Occlusion model*): for `TREE` and `OTHER`, open part plus $o$ times the split;
-  for `BUILDING`, the split directly.
-- [ ] **Detection maps:** `detection_map`, `sim/visibility.py:67`. Rewrite with $v_{\text{air}}$
-  (0 under `TREE` and `OTHER`, $1 - o$ under `BUILDING`) and $v_{\text{ground}}$ ($1 - k\,o$ under
-  `TREE`, 1 otherwise).
-- [ ] **Recall factor:** `air_detection`, `sim/false_alarms.py:74`. Multiplies the air detection map by
-  the detector's recall.
-- [ ] **Road visibility:** `road_detection_map` and `road_observability`, `sim/visibility.py:83`.
-  From the air $1 - o$ for every type, from the ground 1.
-- [ ] **False-sighting model:** `sighting_model`, `sim/false_alarms.py:88`. Takes the look-alike
-  density map instead of `FalseAlarms.decoy_density`, so it no longer needs the simulator's ground
-  truth.
-- [ ] Keep thin wrappers in `sim` that call the moved functions, so the simulator keeps working.
+- [x] **Layer fractions:** `maps.layer_fractions` (the generator's inline code without occlusion stays:
+  that mode is simulator-only).
+- [x] **Detection maps:** `maps.detection_map`, with `air_p`, `ground_p`, $k$ and the recall as
+  arguments until §2 moves them onto `TargetClassSpec` and `SensorSpec`.
+- [x] **Recall factor:** the `recall` argument of `maps.detection_map`; `sim.false_alarms.air_detection`
+  still multiplies it on separately, as before.
+- [x] **Road visibility:** `maps.road_detection_map` and `maps.road_observability`.
+- [x] **False-sighting model:** `maps.sighting_model`, taking a `DetectorCalibration` and the
+  look-alike density map; the simulator passes `FalseAlarms.decoy_density` as the density.
+  `SightingBelief` (what the robots assume) maps onto its `scale`, `use_scores` and `cue`.
+- [x] Thin wrappers in `sim` (`sim/visibility.py`, `sim/false_alarms.py`).
+
+Checked by `tests/test_occlusion_equivalence.py` against the simulator's formulas from before the
+move, frozen in the test. Layer fractions match bit for bit; detection and road visibility differ by
+at most 6e-17 in town cells, since the street term now goes through $1 - (1 - s)$. The mission
+regression (§8) is identical: all 80 missions match the baseline.
 
 ## 4. Defaults for optional inputs
 

@@ -101,6 +101,7 @@ from marsupial_search.core import (
     EnergySpec,
     GridSpec,
     Layer,
+    OcclusionType,
     RobotSpec,
     RobotType,
     SensorSpec,
@@ -111,10 +112,12 @@ from marsupial_search.core import (
     rendezvous_reach,
 )
 from marsupial_search.controllers.sortie_planner import SortieConfig
+from marsupial_search.interface import GROUND_ONLY, TargetClassSpec, VisibilitySplit
+from marsupial_search.interface import maps
 
 from .false_alarms import FalseAlarms
 from .scenario import MapMismatch, RobotInit, Scenario
-from .visibility import AIR, GROUND, Occlusion, detection_map
+from .visibility import AIR, GROUND, Occlusion, detection_map, occlusion_map
 
 
 UAV_IDS = ("uav0", "uav1")
@@ -323,6 +326,16 @@ TARGET_VISIBILITY: dict[str, TargetVisibility] = {
     "hiker": TargetVisibility(urban_roof=0.2, urban_open=0.0, air_p=0.8, ground_p=1.0,  # small from the air
                               clutter=(0.5, 1.0, 1.0)),  # rocks, stumps, people
 }
+
+
+def target_class(name: str) -> TargetClassSpec:
+    """The target class ``name`` of ``TARGET_VISIBILITY`` as the interface's: in a town (buildings),
+    ``urban_roof`` is seen from the air only, ``urban_open`` from both, the rest from the ground
+    only; under trees, from the ground only."""
+    tv = TARGET_VISIBILITY[name]
+    town = VisibilitySplit(ground=1.0 - tv.urban_roof - tv.urban_open, air=tv.urban_roof, both=tv.urban_open)
+    return TargetClassSpec(name, air_p=tv.air_p, ground_p=tv.ground_p, split={
+        OcclusionType.TREE: GROUND_ONLY, OcclusionType.BUILDING: town, OcclusionType.OTHER: GROUND_ONLY})
 
 
 def label_mask(label: str, grid: GridSpec, terrain: np.ndarray, road: TraversabilityGraph,
@@ -618,10 +631,7 @@ def assemble_scenario(world: World, cfg: ScenarioConfig) -> Scenario:
         layer_fractions[Layer.AERIAL][urban] = cfg.urban_aerial_fraction
         layer_fractions[Layer.GROUND][urban] = 1.0 - cfg.urban_aerial_fraction
     else:
-        tv = TARGET_VISIBILITY[cfg.target_object]
-        layer_fractions[Layer.SHARED] = np.where(urban, tv.urban_open, 1.0 - occlusion.canopy)
-        layer_fractions[Layer.GROUND] = np.where(urban, 1.0 - tv.urban_roof - tv.urban_open, occlusion.canopy)
-        layer_fractions[Layer.AERIAL] = np.where(urban, tv.urban_roof, 0.0)
+        layer_fractions = maps.layer_fractions(occlusion_map(terrain, occlusion), target_class(cfg.target_object))
 
     if cfg.prior_model in ("semantic", "map"):
         labels = cfg.prior_labels or SEMANTIC_LABELS[cfg.target_object]

@@ -40,6 +40,8 @@ import numpy as np
 from scipy.special import ndtr, ndtri
 
 from marsupial_search.core import RobotSpec, SightingModel, SightingScores
+from marsupial_search.interface import DetectorCalibration
+from marsupial_search.interface import maps
 
 from .visibility import AIR, viewpoint
 
@@ -74,8 +76,7 @@ def sights_wrongly(spec: RobotSpec, false_alarms: Optional[FalseAlarms], confirm
 def air_detection(p: np.ndarray, false_alarms: FalseAlarms) -> np.ndarray:
     """A detection map (N_LAYERS, H, W) of a robot that sights wrongly: the chance the target is in
     view (``p``) times the detector's recall on it."""
-    sc = false_alarms.scores
-    return p * float(sc.recall(sc.target))
+    return p * calibration(false_alarms).recall
 
 
 def draw_score(rng: np.random.Generator, mu: float, sd: float, threshold: float) -> float:
@@ -85,20 +86,22 @@ def draw_score(rng: np.random.Generator, mu: float, sd: float, threshold: float)
     return max(mu + sd * float(ndtri(min(u, 1.0 - 1e-16))), threshold)
 
 
+def calibration(false_alarms: FalseAlarms) -> DetectorCalibration:
+    """The detector's calibration the simulator draws its sightings with, as the interface's."""
+    return DetectorCalibration(sigma_m=false_alarms.sigma_m, scores=false_alarms.scores,
+                               clutter_per_m2=false_alarms.clutter)
+
+
 def sighting_model(detection: np.ndarray, layer_fractions: np.ndarray, false_alarms: FalseAlarms,
                    belief: SightingBelief = SightingBelief(), checkable: Optional[np.ndarray] = None) -> SightingModel:
     """The model a robot that sights wrongly is given: its position error, the score distributions,
     and per cell the false sightings to expect per look (clutter, plus decoys in view as the target
     would be, over its layers as the target's mass is split, times a decoy's chance to clear the
     threshold), as ``belief`` has it; with cues, where the robots that check from close up can
-    detect the target (``checkable``, from their detection maps)."""
+    detect the target (``checkable``, from their detection maps). The look-alike density is the
+    one the decoys were placed with (:func:`marsupial_search.interface.maps.sighting_model`)."""
     if belief.mode not in ("weigh", "cue"):
         raise ValueError(f"sighting_belief.mode must be 'weigh' or 'cue', got {belief.mode!r}")
-    fa, k = false_alarms, belief.false_alarm_scale
-    sc = fa.scores
-    lf = layer_fractions / np.maximum(layer_fractions.sum(0, keepdims=True), 1e-300)
-    in_view = (lf * detection).sum(0) / float(sc.recall(sc.target))
-    decoys = k * fa.decoy_density * in_view * sc.decoy_recall()
-    return SightingModel(false_alarms=k * fa.clutter + decoys, sigma_m=fa.sigma_m, decoys=decoys, scores=sc,
-                         use_scores=belief.use_scores, cue=belief.mode == "cue",
-                         checkable=checkable if belief.mode == "cue" else None)
+    return maps.sighting_model(detection, layer_fractions, calibration(false_alarms), false_alarms.decoy_density,
+                               scale=belief.false_alarm_scale, use_scores=belief.use_scores,
+                               cue=belief.mode == "cue", checkable=checkable)

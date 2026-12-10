@@ -180,11 +180,11 @@ From the air a road node is `hidden` when its cell's $\hat o$ (the prior $o$ wit
 over `hidden_max_degree`, set in calibration, or `valid` is false, or the VLM lists it as hidden.
 From the ground a node is always made out unless the VLM lists it.
 
-**Builders.** `detection_map` and `road_detection_map` in `sim/visibility.py`, the layer
-fractions in `sim/generator.py`. The code stores the occlusion map as `canopy` (tree $o$),
-`canyon` (building $o = 1 - \min(1, 1/(2\,\text{canyon}))$) and a town mask; the building split is
-`TargetVisibility.urban_roof` and `urban_open`. With those conversions the rules above reproduce
-the code. They must move into `core` before deployment (TODO.md §3).
+**Builders.** `layer_fractions`, `detection_map`, `road_detection_map` and `road_observability` in
+`marsupial_search/interface/maps.py`. The simulator stores its occlusion as `canopy` (tree $o$),
+`canyon` (building $o = 1 - \min(1, 1/(2\,\text{canyon}))$) and a town mask, and its building split
+as `TargetVisibility.urban_roof` and `urban_open`; `sim.visibility.occlusion_map` and
+`sim.generator.target_class` convert them, and the simulator calls the same builders.
 
 ## Detector calibration placeholders
 
@@ -208,7 +208,7 @@ derived maps ($\lambda$, $d$). Per cell, per m² per look:
 $$\text{inView}_c = \frac{\sum_l \lambda_{l,c}\, d_{l,c}}{r_T}, \quad \text{decoys}_c = \rho_c\,\text{inView}_c\,r_D, \quad \text{false\_alarms}_c = \text{clutter}_c + \text{decoys}_c$$
 
 `checkable` (cue mode only) marks where a robot that never sights falsely can detect the target.
-The builder is `sighting_model` in `sim/false_alarms.py`, also to move into `core`. A zero density
+The builder is `sighting_model` in `marsupial_search/interface/maps.py`. A zero density
 and zero clutter means no `SightingModel`: the robot's sightings count as certain.
 
 ### Look-alike density from the prior

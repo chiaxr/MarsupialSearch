@@ -29,6 +29,11 @@ varies from look to look is here:
 
 Each times the sensor's own per-look probability (:meth:`SensorSpec.layer_p`). With no
 occlusion (``None``), a look detects with ``layer_p()`` alone, everywhere.
+
+The rules themselves are the deployment's (:mod:`marsupial_search.interface.maps`, on an
+:class:`~marsupial_search.interface.OcclusionMap`). This module converts the simulator's ground
+truth to that form (:func:`occlusion_map`: a town cell is a building with degree
+``1 - min(1, 1 / (2 · canyon))``, any other a tree with degree ``canopy``) and calls them.
 """
 
 from __future__ import annotations
@@ -38,9 +43,13 @@ from typing import Optional
 
 import numpy as np
 
-from marsupial_search.core import GridSpec, Layer, RobotSpec, RobotType, Terrain
+from marsupial_search.core import GridSpec, OcclusionType, RobotSpec, Terrain
+from marsupial_search.interface import OcclusionMap
+from marsupial_search.interface import maps
+from marsupial_search.interface.maps import AIR, GROUND, viewpoint
 
-AIR, GROUND = "air", "ground"
+__all__ = ["AIR", "GROUND", "Occlusion", "viewpoint", "street_visibility", "occlusion_map", "detection_map",
+           "road_detection_map", "road_observability"]
 
 
 @dataclass(frozen=True)
@@ -54,52 +63,46 @@ class Occlusion:
     ground_p: float = 1.0  # ... and from the ground
 
 
-def viewpoint(spec: RobotSpec) -> str:
-    """The sensor's viewpoint: as set, else ``"ground"`` for a UGV and ``"air"`` for a UAV."""
-    return spec.sensor.viewpoint or (GROUND if spec.robot_type == RobotType.UGV else AIR)
-
-
 def street_visibility(canyon: np.ndarray) -> np.ndarray:
     """From the air: the chance a pass sees street level, per cell (1 where ``canyon`` is 0)."""
     return np.minimum(1.0, 1.0 / np.maximum(2.0 * np.asarray(canyon, dtype=float), 1e-12))
 
 
+def occlusion_map(terrain: np.ndarray, occlusion: Occlusion) -> OcclusionMap:
+    """The simulator's occlusion as the interface's (interfaces.md §1.1): town cells are
+    ``BUILDING`` with degree ``1 - street_visibility(canyon)``; every other cell is ``TREE`` with
+    degree ``canopy``. Towns hold no trees (the generator and map folders keep canopy 0 there)."""
+    town = np.asarray(terrain) == int(Terrain.URBAN)
+    if occlusion.canopy[town].any():
+        raise ValueError("occlusion: tree cover in a town cell; one occluder per cell (TODO.md §9, mixed cells)")
+    degree = np.where(town, 1.0 - street_visibility(occlusion.canyon), occlusion.canopy)
+    kind = np.where(town, int(OcclusionType.BUILDING), int(OcclusionType.TREE))
+    return OcclusionMap(degree, kind)
+
+
 def detection_map(spec: RobotSpec, terrain: np.ndarray, occlusion: Optional[Occlusion]) -> np.ndarray:
     """Per layer and cell, shape (N_LAYERS, H, W): the chance a look by ``spec``'s sensor detects
-    a target there (module docstring)."""
-    p = np.broadcast_to(spec.sensor.layer_p()[:, None, None], (len(spec.sensor.layer_p()),) + terrain.shape).copy()
+    a target there (:func:`marsupial_search.interface.maps.detection_map`). With no occlusion, the
+    sensor's own ``layer_p()`` everywhere."""
     if occlusion is None:
-        return p
-    urban = terrain == int(Terrain.URBAN)
-    if viewpoint(spec) == AIR:
-        p[Layer.GROUND] *= np.where(urban, street_visibility(occlusion.canyon), 0.0)
-        p *= occlusion.air_p
-    else:
-        p *= 1.0 - occlusion.ground_veg_occlusion * occlusion.canopy
-        p *= occlusion.ground_p
-    return p
+        lp = spec.sensor.layer_p()
+        return np.broadcast_to(lp[:, None, None], (len(lp),) + terrain.shape).copy()
+    return maps.detection_map(spec, occlusion_map(terrain, occlusion), air_p=occlusion.air_p,
+                              ground_p=occlusion.ground_p, ground_veg_occlusion=occlusion.ground_veg_occlusion)
 
 
 def road_detection_map(spec: RobotSpec, terrain: np.ndarray, occlusion: Optional[Occlusion]) -> np.ndarray:
     """Per cell, shape (H, W): the chance a look by ``spec``'s sensor makes out a road node there
-    (whether it is blocked, or that a road is there). From the air: not under the trees, and in a
-    town only from near overhead; from the ground: always. Not the target class's: a road is no
-    harder to see for the target being a person."""
-    if occlusion is None or viewpoint(spec) == GROUND:
+    (:func:`marsupial_search.interface.maps.road_detection_map`; 1 everywhere with no occlusion)."""
+    if occlusion is None:
         return np.ones(terrain.shape)
-    urban = terrain == int(Terrain.URBAN)
-    return (1.0 - occlusion.canopy) * np.where(urban, street_visibility(occlusion.canyon), 1.0)
+    return maps.road_detection_map(spec, occlusion_map(terrain, occlusion))
 
 
 def road_observability(spec: RobotSpec, grid: GridSpec, terrain: np.ndarray, occlusion: Optional[Occlusion],
                        xy: np.ndarray) -> np.ndarray:
     """Per point of ``xy`` (n, 2), a road node: the chance a look by ``spec``'s sensor sees whether
     it is blocked (or that a road is there): ``road_detection_map`` at its cell."""
-    xy = np.asarray(xy, dtype=float).reshape(-1, 2)
-    if occlusion is None or viewpoint(spec) == GROUND or not len(xy):
-        return np.ones(len(xy))
-    known = np.isfinite(xy).all(1)  # (a node not yet found has no position: never looked at)
-    xy = np.where(known[:, None], xy, grid.origin)
-    cols = np.clip(((xy[:, 0] - grid.origin[0]) // grid.resolution).astype(int), 0, grid.cols - 1)
-    rows = np.clip(((xy[:, 1] - grid.origin[1]) // grid.resolution).astype(int), 0, grid.rows - 1)
-    return np.where(known, road_detection_map(spec, terrain, occlusion)[rows, cols], 0.0)
+    if occlusion is None:
+        return np.ones(len(np.asarray(xy, dtype=float).reshape(-1, 2)))
+    return maps.road_observability(spec, grid, occlusion_map(terrain, occlusion), xy)
