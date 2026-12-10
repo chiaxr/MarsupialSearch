@@ -15,7 +15,7 @@ the interface's builders. Each is checked three ways on generated maps:
   here verbatim on canopy, canyon and the town mask. This is what guarantees the move did not
   change the simulator's results (to rounding: a town's street term goes through 1 - (1 - s));
 * against ``_ref_*``: the rules of parameters.md written out once, independently of the code;
-* the test's own conversion against ``sim.visibility.occlusion_map``.
+* the test's own conversion against the scenario's occlusion map (``Scenario.occlusion``).
 
 The mission-level check is ``scripts/regression_diff.py`` (TODO.md §8).
 """
@@ -23,6 +23,7 @@ The mission-level check is ``scripts/regression_diff.py`` (TODO.md §8).
 from __future__ import annotations
 
 import dataclasses
+from types import SimpleNamespace
 
 import numpy as np
 import pytest
@@ -31,10 +32,9 @@ from marsupial_search.core import N_LAYERS, Layer, OcclusionType, RobotType, Ter
 from marsupial_search.interface import TARGET_CLASSES
 from marsupial_search.sim import SimConfig, generate_scenario
 from marsupial_search.sim.false_alarms import sights_wrongly
-from marsupial_search.sim.generator import TARGET_VISIBILITY
 from marsupial_search.sim.scenario_bases import small
 from marsupial_search.sim.simulator import confirmers_of, robot_sensing
-from marsupial_search.sim.visibility import AIR, occlusion_map, road_detection_map, viewpoint
+from marsupial_search.sim.visibility import AIR, road_detection_map, viewpoint
 
 S, A, G = int(Layer.SHARED), int(Layer.AERIAL), int(Layer.GROUND)
 
@@ -113,7 +113,23 @@ def _ref_sighting_maps(lf, detection, density, clutter, recall, decoy_recall):
 
 
 # ------------------------------------------- the simulator's formulas, frozen
-# Verbatim from sim/generator.py, sim/visibility.py and sim/false_alarms.py at commit c575387.
+# Verbatim from sim/generator.py, sim/visibility.py and sim/false_alarms.py at commit c575387, on the
+# simulator's representation then: tree cover, canyon ratio, and per class TargetVisibility
+# (urban_roof, urban_open, air_p, ground_p), frozen here as it was.
+_LEGACY_TARGET_VISIBILITY = {
+    "car": SimpleNamespace(urban_roof=0.0, urban_open=0.0, air_p=1.0, ground_p=1.0),
+    "building": SimpleNamespace(urban_roof=0.0, urban_open=1.0, air_p=1.0, ground_p=1.0),
+    "hiker": SimpleNamespace(urban_roof=0.2, urban_open=0.0, air_p=0.8, ground_p=1.0),
+}
+
+
+def _legacy_occlusion(sc, target):
+    """The scenario's occlusion as the simulator held it then (its tree cover and canyons are in meta)."""
+    tv = _LEGACY_TARGET_VISIBILITY[target]
+    return SimpleNamespace(canopy=sc.meta["tree_cover"], canyon=sc.meta["building_canyon"],
+                           ground_veg_occlusion=GROUND_VEG_OCCLUSION, air_p=tv.air_p, ground_p=tv.ground_p)
+
+
 def _legacy_street_visibility(canyon):
     return np.minimum(1.0, 1.0 / np.maximum(2.0 * np.asarray(canyon, dtype=float), 1e-12))
 
@@ -121,7 +137,7 @@ def _legacy_street_visibility(canyon):
 def _legacy_layer_fractions(terrain, occlusion, target):
     layer_fractions = np.zeros((N_LAYERS,) + terrain.shape)
     urban = terrain == int(Terrain.URBAN)
-    tv = TARGET_VISIBILITY[target]
+    tv = _LEGACY_TARGET_VISIBILITY[target]
     layer_fractions[Layer.SHARED] = np.where(urban, tv.urban_open, 1.0 - occlusion.canopy)
     layer_fractions[Layer.GROUND] = np.where(urban, 1.0 - tv.urban_roof - tv.urban_open, occlusion.canopy)
     layer_fractions[Layer.AERIAL] = np.where(urban, tv.urban_roof, 0.0)
@@ -204,15 +220,15 @@ VARIANTS = [
 @pytest.mark.parametrize("seed", SEEDS)
 def test_occlusion_model_reproduces_layers_detection_and_roads(seed, target, variant):
     sc = _scenario(seed, target, **variant)
-    occ = sc.occlusion
+    occ = _legacy_occlusion(sc, target)
     # The rules use the generator's constants; fail loudly if they change.
-    assert occ.ground_veg_occlusion == GROUND_VEG_OCCLUSION
-    assert (occ.air_p, occ.ground_p) == (TARGET_CLASSES[target].air_p, TARGET_CLASSES[target].ground_p)
+    assert all(s.sensor.ground_veg_occlusion == GROUND_VEG_OCCLUSION for s in sc.robots.values())
+    assert sc.target == TARGET_CLASSES[target]
     # The conversion keeps one occluder per cell: the generator puts no trees in towns.
     town = sc.terrain == int(Terrain.URBAN)
     assert not occ.canopy[town].any()
     degree, kind = convert(sc.terrain, occ.canopy, occ.canyon)
-    m = occlusion_map(sc.terrain, occ)
+    m = sc.occlusion
     np.testing.assert_array_equal(m.degree, degree)
     np.testing.assert_array_equal(m.occlusion_type, kind)
 
@@ -224,7 +240,7 @@ def test_occlusion_model_reproduces_layers_detection_and_roads(seed, target, var
     for rid, spec in sc.robots.items():
         _close(_legacy_detection_map(spec, sc.terrain, occ), detection[rid], f"{rid} detection vs legacy")
         _close(_ref_detection(spec, degree, kind, target, 1.0), detection[rid], f"{rid} detection vs parameters.md")
-        roads = road_detection_map(spec, sc.terrain, occ)
+        roads = road_detection_map(spec, sc.grid.shape, sc.occlusion)
         _close(_legacy_road_detection_map(spec, sc.terrain, occ), roads, f"{rid} roads vs legacy")
         _close(_ref_road_detection(spec, degree), roads, f"{rid} roads vs parameters.md")
 
@@ -235,7 +251,7 @@ def test_occlusion_model_reproduces_layers_detection_and_roads(seed, target, var
 @pytest.mark.parametrize("seed", SEEDS)
 def test_occlusion_model_reproduces_recall_and_sighting_model(seed, target, variant, confirm_by):
     sc = _scenario(seed, target, false_alarms=True, **variant)
-    occ, fa = sc.occlusion, sc.false_alarms
+    occ, fa = _legacy_occlusion(sc, target), sc.false_alarms
     degree, kind = convert(sc.terrain, occ.canopy, occ.canyon)
     lf = _ref_layer_fractions(degree, kind, target)
     _close(lf, sc.layer_fractions, "layers vs parameters.md")
@@ -273,7 +289,7 @@ def test_conversion_covers_every_cell_type():
     """Every generated scenario above has both occluder types, and the town's degree is the street
     term (so the building rules are exercised, not only the tree ones)."""
     sc = _scenario(0, "hiker")
-    degree, kind = convert(sc.terrain, sc.occlusion.canopy, sc.occlusion.canyon)
+    degree, kind = convert(sc.terrain, sc.meta["tree_cover"], sc.meta["building_canyon"])
     town = sc.terrain == int(Terrain.URBAN)
     assert (kind[town] == BUILDING).all() and (kind[~town] == TREE).all()
     assert (degree[town] > 0).any() and (degree[~town] > 0).any()

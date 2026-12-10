@@ -42,7 +42,7 @@ from marsupial_search.core import (
 
 from . import maps
 from .inputs import GROUND_ONLY, TARGET_CLASSES, DetectorCalibration, OcclusionMap, SiteInputs, TargetClassSpec
-from .maps import AIR, GROUND_VEG_OCCLUSION, viewpoint
+from .maps import AIR, viewpoint
 
 log = logging.getLogger(__name__)
 
@@ -152,8 +152,7 @@ def rendezvous_flags(grid: GridSpec, occlusion: OcclusionMap, xy: np.ndarray, ma
 def robot_sensing(robots: Mapping[str, RobotSpec], layer_fractions: np.ndarray, occlusion: Optional[OcclusionMap],
                   target: TargetClassSpec, calibrations: Mapping[str, DetectorCalibration],
                   lookalike_density: Optional[np.ndarray] = None, confirmers: tuple[str, ...] = (), *,
-                  ground_veg_occlusion: float = GROUND_VEG_OCCLUSION, options: SightingOptions = SightingOptions(),
-                  omit_empty: bool = True) -> tuple[dict[str, np.ndarray], dict[str, SightingModel]]:
+                  options: SightingOptions = SightingOptions(), omit_empty: bool = True) -> tuple[dict[str, np.ndarray], dict[str, SightingModel]]:
     """Per robot, its detection map; and per robot that may sight falsely, its false-sighting model.
 
     A robot may sight falsely when it looks from the air, does not end the mission (``confirmers``:
@@ -168,8 +167,7 @@ def robot_sensing(robots: Mapping[str, RobotSpec], layer_fractions: np.ndarray, 
             lp = spec.sensor.layer_p()
             detection[rid] = np.broadcast_to(lp[:, None, None], (len(lp),) + shape).copy()
         else:
-            detection[rid] = maps.detection_map(spec, occlusion, air_p=target.air_p, ground_p=target.ground_p,
-                                                ground_veg_occlusion=ground_veg_occlusion)
+            detection[rid] = maps.detection_map(spec, occlusion, target)
     no_lookalikes = lookalike_density is None or not np.any(lookalike_density)
     falsely = []
     for rid, spec in robots.items():
@@ -196,7 +194,6 @@ def build_mission_setup(site: SiteInputs, target: TargetClassSpec, robots: Mappi
                         calibrations: Optional[Mapping[str, DetectorCalibration]] = None,
                         confirmers: tuple[str, ...] = (), confirm_test: str = "sighting",
                         radio_range_m: Optional[Mapping[RobotType, float]] = None,
-                        ground_veg_occlusion: float = GROUND_VEG_OCCLUSION,
                         sighting: SightingOptions = SightingOptions(),
                         uav_grid_spacing_m: Optional[float] = None,
                         rendezvous_max_occlusion: float = 0.1, rendezvous_clearance_m: float = 25.0,
@@ -278,8 +275,7 @@ def build_mission_setup(site: SiteInputs, target: TargetClassSpec, robots: Mappi
     if density is None and calibrations:
         log.info("no look-alike density: none assumed (0)")
     detection, sightings = robot_sensing(robots, layer_fractions, site.occlusion, target, calibrations, density,
-                                         tuple(confirmers), ground_veg_occlusion=ground_veg_occlusion,
-                                         options=sighting, omit_empty=omit_empty_sighting_models)
+                                         tuple(confirmers), options=sighting, omit_empty=omit_empty_sighting_models)
 
     return MissionSetup(grid=grid, layer_fractions=layer_fractions, prior=prior, graphs=graphs, robots=dict(robots),
                         docking=docking, dt=dt, radio_range_m=None if radio_range_m is None else dict(radio_range_m),

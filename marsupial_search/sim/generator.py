@@ -25,8 +25,9 @@ UGV cannot drive on). Construction order:
    and rasterise the roads; every remaining non-urban cell is VEGETATION.
 6. Tree cover over vegetation (smooth noise, ``canopy_*``), part of it over the roads through
    it (``road_canopy``), and per town the building height over street width (``urban_canyon``):
-   :class:`~.visibility.Occlusion`. It always sets the rendezvous points (below); with
-   ``occlusion`` it also hides the target and the roads from the sensors (the simulator's only).
+   :class:`~.visibility.Cover`. It always sets the rendezvous points (below); with ``occlusion``
+   it also hides the target and the roads from the sensors (the simulator's only), as the
+   interface's occlusion map (``Scenario.occlusion``: :func:`~.visibility.occlusion_map`).
 7. Optionally, a prior road map that differs from the true network (``MapMismatch``):
    stretches of road missing from the map (``road_unmapped_fraction``) and road nodes that
    cannot be traversed (``road_blocked_fraction`` of the mapped ones,
@@ -47,15 +48,16 @@ UGV cannot drive on). Construction order:
 8. Optionally (``false_alarms``), what a UAV flying high mistakes for the target
    (:class:`~.false_alarms.FalseAlarms`, the simulator's only): transient clutter
    (``clutter_per_km2``) and decoys placed at random (``decoys_per_km2``), both weighted per
-   terrain by the target class (``TargetVisibility.clutter``: parked cars in a town for a car),
+   terrain by the target class (``CLUTTER_WEIGHTS``: parked cars in a town for a car),
    each decoy with its own likeness to the target (its mean detector score, ``decoy_score``).
 
 Layers: without occlusion, a town cell's mass is split between the aerial layer (roofs, seen
 from the air only: ``urban_aerial_fraction``) and the ground layer (street level); elsewhere
-it is all shared. With occlusion, the split follows the target class (``TARGET_VISIBILITY``)
-and the occlusion: outside towns, the canopy's share is in the ground layer (hidden from the
-air), the rest shared; in a town, the class's share on roofs is aerial, its share in the open
-shared, the rest street level (ground layer).
+it is all shared. With occlusion, the split follows the target class (``Scenario.target``, from
+``interface.TARGET_CLASSES``) and the occlusion map (``interface.maps.layer_fractions``): outside
+towns, the canopy's share is in the ground layer (hidden from the air), the rest shared; in a
+town, the class's share on roofs is aerial, its share in the open shared, the rest street level
+(ground layer).
 
 The UGV graph is the road network; the UAV graph is an 8-connected grid over the
 whole map.
@@ -101,7 +103,6 @@ from marsupial_search.core import (
     EnergySpec,
     GridSpec,
     Layer,
-    OcclusionType,
     RobotSpec,
     RobotType,
     SensorSpec,
@@ -112,13 +113,13 @@ from marsupial_search.core import (
     rendezvous_reach,
 )
 from marsupial_search.controllers.sortie_planner import SortieConfig
-from marsupial_search.interface import GROUND_ONLY, TargetClassSpec, VisibilitySplit
+from marsupial_search.interface import TARGET_CLASSES, target_class
 from marsupial_search.interface import maps
 from marsupial_search.interface.setup import square_grid_graph
 
 from .false_alarms import FalseAlarms
 from .scenario import MapMismatch, RobotInit, Scenario
-from .visibility import AIR, GROUND, Occlusion, detection_map, occlusion_map
+from .visibility import AIR, GROUND, Cover, detection_map, occlusion_map
 
 
 UAV_IDS = ("uav0", "uav1")
@@ -288,7 +289,7 @@ class World:
     size_m: tuple[float, float]  # the map's extent (the UAV grid spans it)
     terrain: np.ndarray  # the true terrain (Terrain codes)
     road: TraversabilityGraph  # the true road network
-    cover: Occlusion  # tree cover and buildings: the rendezvous points, and with ``occlusion`` what hides things
+    cover: Cover  # tree cover and buildings: the rendezvous points, and with ``occlusion`` what hides things
     rng: np.random.Generator  # the main random stream as the build left it (the prior and the fleet draw from it)
     cities: list = field(default_factory=list)  # synthetic towns (centre, half size, rotation)
     labels: dict = field(default_factory=dict)  # more label masks by name (e.g. "parking"), for ``prior_labels``
@@ -309,34 +310,14 @@ SEMANTIC_LABELS: dict[str, tuple[str, ...]] = {
 LABELS = ("road", "urban", "vegetation", "road_near_vegetation", "vegetation_near_road_node")
 
 
-@dataclass(frozen=True)
-class TargetVisibility:
-    """How a target class shows to the sensors, with ``occlusion`` (module docstring: layers)."""
-    urban_roof: float  # in a town: share on roofs (seen from the air only)
-    urban_open: float  # ... share in the open (seen from the air and the ground); the rest is at street level
-    air_p: float  # per-look factor from the air
-    ground_p: float  # per-look factor from the ground
-    # with ``false_alarms``: how much there is to mistake for it from the air, per Terrain (road, vegetation, urban)
-    clutter: tuple[float, float, float] = (1.0, 1.0, 1.0)
-
-
-TARGET_VISIBILITY: dict[str, TargetVisibility] = {
-    "car": TargetVisibility(urban_roof=0.0, urban_open=0.0, air_p=1.0, ground_p=1.0,  # on the street
-                            clutter=(1.0, 0.1, 2.0)),  # other cars, parked ones in towns
-    "building": TargetVisibility(urban_roof=0.0, urban_open=1.0, air_p=1.0, ground_p=1.0, clutter=(0.1, 0.1, 1.0)),
-    "hiker": TargetVisibility(urban_roof=0.2, urban_open=0.0, air_p=0.8, ground_p=1.0,  # small from the air
-                              clutter=(0.5, 1.0, 1.0)),  # rocks, stumps, people
+# With ``false_alarms``: per target class, how much there is to mistake for it from the air, per Terrain
+# (road, vegetation, urban), times ``clutter_per_km2`` and ``decoys_per_km2``. (How a class shows to the
+# sensors is the interface's: ``TARGET_CLASSES``.)
+CLUTTER_WEIGHTS: dict[str, tuple[float, float, float]] = {
+    "car": (1.0, 0.1, 2.0),  # other cars, parked ones in towns
+    "building": (0.1, 0.1, 1.0),
+    "hiker": (0.5, 1.0, 1.0),  # rocks, stumps, people
 }
-
-
-def target_class(name: str) -> TargetClassSpec:
-    """The target class ``name`` of ``TARGET_VISIBILITY`` as the interface's: in a town (buildings),
-    ``urban_roof`` is seen from the air only, ``urban_open`` from both, the rest from the ground
-    only; under trees, from the ground only."""
-    tv = TARGET_VISIBILITY[name]
-    town = VisibilitySplit(ground=1.0 - tv.urban_roof - tv.urban_open, air=tv.urban_roof, both=tv.urban_open)
-    return TargetClassSpec(name, air_p=tv.air_p, ground_p=tv.ground_p, split={
-        OcclusionType.TREE: GROUND_ONLY, OcclusionType.BUILDING: town, OcclusionType.OTHER: GROUND_ONLY})
 
 
 def label_mask(label: str, grid: GridSpec, terrain: np.ndarray, road: TraversabilityGraph,
@@ -402,9 +383,9 @@ def generate_scenario(cfg: Optional[ScenarioConfig] = None) -> Scenario:
     bad = {rid: v for rid, v in cfg.fleet.uav_viewpoints.items() if v not in (AIR, GROUND)}
     if bad:
         raise ValueError(f"fleet.uav_viewpoints: {bad}; a viewpoint is {AIR!r} or {GROUND!r}")
-    if cfg.occlusion and cfg.target_object not in TARGET_VISIBILITY:
+    if cfg.occlusion and cfg.target_object not in TARGET_CLASSES:
         raise ValueError(f"occlusion: no visibility for target_object {cfg.target_object!r}; "
-                         f"known: {sorted(TARGET_VISIBILITY)}")
+                         f"known: {sorted(TARGET_CLASSES)}")
     if cfg.map_dir:
         from .map_dir import load_world
 
@@ -590,12 +571,11 @@ def assemble_scenario(world: World, cfg: ScenarioConfig) -> Scenario:
     rendezvous points, the layers, the prior, the fleet, false alarms and the target, on a world from
     ``build_world`` or a map folder."""
     grid, terrain, road_graph, cover, rng, cities = world.grid, world.terrain, world.road, world.cover, world.rng, world.cities
-    occlusion = cover if cfg.occlusion else None
 
     # 7. the road map the robots get (its own random stream: the rest of the map is unchanged)
     full_road = road_graph
     road_graph, mismatch = _map_mismatch(full_road, cfg, np.random.default_rng([cfg.seed, 2]),
-                                         None if occlusion is None else _at(grid, occlusion.canopy, full_road.positions),
+                                         _at(grid, cover.canopy, full_road.positions) if cfg.occlusion else None,
                                          world.road_blocked)
     # what a UGV can drive without the missing roads
     reachable = road_graph.with_changes(blocked=[b for b in mismatch.blocked if b < road_graph.n_nodes])
@@ -611,11 +591,11 @@ def assemble_scenario(world: World, cfg: ScenarioConfig) -> Scenario:
             canopy = cover.canopy.copy()
             canopy[unmapped] = cfg.road_canopy_unmapped * _trees_round(canopy, terrain)[unmapped]
             cover = dataclasses.replace(cover, canopy=canopy)
-            occlusion = cover if cfg.occlusion else None
     # rendezvous points, on the true network in the prior's numbering (the mapped nodes first)
     true_road = mismatch.apply(road_graph, blocked=False)
     cover = _clear_for_rendezvous(cfg, grid, terrain, cover, true_road)
-    occlusion = cover if cfg.occlusion else None
+    occlusion = occlusion_map(terrain, cover) if cfg.occlusion else None  # the ground truth, as the interface's
+    target = target_class(cfg.target_object) if cfg.target_object in TARGET_CLASSES else None
     rendezvous = _rendezvous(cfg, grid, terrain, cover, true_road.positions)
     rendezvous = _rendezvous_overrides(rendezvous, true_road, world)
     n_mapped = road_graph.n_nodes
@@ -632,7 +612,7 @@ def assemble_scenario(world: World, cfg: ScenarioConfig) -> Scenario:
         layer_fractions[Layer.AERIAL][urban] = cfg.urban_aerial_fraction
         layer_fractions[Layer.GROUND][urban] = 1.0 - cfg.urban_aerial_fraction
     else:
-        layer_fractions = maps.layer_fractions(occlusion_map(terrain, occlusion), target_class(cfg.target_object))
+        layer_fractions = maps.layer_fractions(occlusion, target)
 
     if cfg.prior_model in ("semantic", "map"):
         labels = cfg.prior_labels or SEMANTIC_LABELS[cfg.target_object]
@@ -684,7 +664,7 @@ def assemble_scenario(world: World, cfg: ScenarioConfig) -> Scenario:
     confirm_mask = _confirmable_mask(grid, confirm_road, cfg.fleet.ugv_sensor_range, init["ugv0"].node)
     target_mask = confirm_mask if cfg.target_ugv_confirmable else np.ones(grid.shape, dtype=bool)
     if occlusion is not None and cfg.target_ugv_confirmable:  # per layer: also where the UGV's look can detect it
-        target_mask = confirm_mask[None] & (detection_map(robots["ugv0"], terrain, occlusion) > 0)
+        target_mask = confirm_mask[None] & (detection_map(robots["ugv0"], grid.shape, occlusion, target) > 0)
     if not (target_dist * (target_mask if target_mask.ndim == 2 else target_mask.any(0))).any():
         raise ValueError("no cell is both a plausible target location and within UGV sensor range of a road")
     trng = np.random.default_rng(cfg.seed + 1 if cfg.target_seed is None else cfg.target_seed)
@@ -727,6 +707,7 @@ def assemble_scenario(world: World, cfg: ScenarioConfig) -> Scenario:
         road_mismatch=mismatch,
         map_terrain=None if map_terrain is terrain else map_terrain,
         occlusion=occlusion,
+        target=target,
         false_alarms=false_alarms,
     )
 
@@ -1168,7 +1149,7 @@ def _gaussian_mixture_prior(grid: GridSpec, terrain: np.ndarray, cfg: ScenarioCo
     return prior / prior.sum()
 
 
-def _occlusion(cfg: ScenarioConfig, grid: GridSpec, terrain: np.ndarray, cities: list[dict], rng) -> Occlusion:
+def _occlusion(cfg: ScenarioConfig, grid: GridSpec, terrain: np.ndarray, cities: list[dict], rng) -> Cover:
     """Tree cover over vegetation (smooth noise around ``canopy_mean``), a ``road_canopy`` share
     of the trees round a road over it, and per town a building height over street width drawn
     from ``urban_canyon`` (10 % noise per cell)."""
@@ -1187,12 +1168,10 @@ def _occlusion(cfg: ScenarioConfig, grid: GridSpec, terrain: np.ndarray, cities:
         nearest = np.argmin(np.hypot(X[..., None] - centres[:, 0], Y[..., None] - centres[:, 1]), axis=-1)
         jitter = 1.0 + 0.1 * rng.standard_normal(grid.shape)
         canyon = np.where(urban, np.maximum(ratio[nearest] * jitter, 0.0), 0.0)
-    tv = TARGET_VISIBILITY.get(cfg.target_object, TargetVisibility(0.0, 0.0, 1.0, 1.0))
-    return Occlusion(canopy=canopy, canyon=canyon, ground_veg_occlusion=cfg.ground_veg_occlusion,
-                     air_p=tv.air_p, ground_p=tv.ground_p)
+    return Cover(canopy=canopy, canyon=canyon)
 
 
-def _rendezvous(cfg: ScenarioConfig, grid: GridSpec, terrain: np.ndarray, cover: Occlusion,
+def _rendezvous(cfg: ScenarioConfig, grid: GridSpec, terrain: np.ndarray, cover: Cover,
                 xy: np.ndarray) -> np.ndarray:
     """Per road node at ``xy`` (n, 2): whether it is a rendezvous point, open ground where a UAV can
     dock and undock. No cell within ``rendezvous_clearance_m`` of it (nor its own) has tree cover over
@@ -1205,8 +1184,8 @@ def _rendezvous(cfg: ScenarioConfig, grid: GridSpec, terrain: np.ndarray, cover:
     return np.array([not o and not flat[js].any() for o, js in zip(own, near)], dtype=bool)
 
 
-def _clear_for_rendezvous(cfg: ScenarioConfig, grid: GridSpec, terrain: np.ndarray, cover: Occlusion,
-                          road: TraversabilityGraph) -> Occlusion:
+def _clear_for_rendezvous(cfg: ScenarioConfig, grid: GridSpec, terrain: np.ndarray, cover: Cover,
+                          road: TraversabilityGraph) -> Cover:
     """``cover`` with the trees cleared round road nodes (``rendezvous_clearance_m``, its own cell too),
     so that every road node outside a town is within half of ``rendezvous_guaranteed_spacing_m``
     by road of a rendezvous point (``_rendezvous``), and never farther than the team's practical reach
@@ -1256,8 +1235,7 @@ def _false_alarms(cfg: ScenarioConfig, grid: GridSpec, terrain: np.ndarray, laye
     """Clutter and decoy densities (per km², times the target class's weight for each terrain),
     and the decoys: a Poisson count per cell, uniform in it, each in a layer drawn as the
     target's would be."""
-    tv = TARGET_VISIBILITY.get(cfg.target_object, TargetVisibility(0.0, 0.0, 1.0, 1.0))
-    weight = np.asarray(tv.clutter, dtype=float)[terrain]
+    weight = np.asarray(CLUTTER_WEIGHTS.get(cfg.target_object, (1.0, 1.0, 1.0)), dtype=float)[terrain]
     clutter, density = cfg.clutter_per_km2 * 1e-6 * weight, cfg.decoys_per_km2 * 1e-6 * weight
     n = rng.poisson(density * cfg.cell_m ** 2)
     rr, cc = np.nonzero(n)
@@ -1318,18 +1296,20 @@ def _make_fleet(cfg: ScenarioConfig, road: TraversabilityGraph, terrain, grid, r
     r, c = _cells_of(grid, road.positions)
     rural = np.flatnonzero((terrain[r, c] != int(Terrain.URBAN)) & _main_part(road))
     depot = int(rng.choice(rural)) if len(rural) else 0
-    ugv_sensor = SensorSpec(range_m=f.ugv_sensor_range, visible_layers=(Layer.SHARED, Layer.GROUND))
+    k = cfg.ground_veg_occlusion
+    ugv_sensor = SensorSpec(range_m=f.ugv_sensor_range, visible_layers=(Layer.SHARED, Layer.GROUND),
+                            ground_veg_occlusion=k)
     robots = {"ugv0": RobotSpec("ugv0", RobotType.UGV, f.ugv_speed, f.ugv_energy, ugv_sensor)}
     for rid in UAV_IDS:
         if f.uav_viewpoint(rid) == GROUND:  # at street level: as the UGV sees
             uav_sensor = SensorSpec(range_m=f.uav_range(rid), visible_layers=(Layer.SHARED, Layer.GROUND),
-                                    viewpoint=GROUND)
+                                    viewpoint=GROUND, ground_veg_occlusion=k)
             robots[rid] = RobotSpec(rid, RobotType.UAV, f.uav_speed, f.uav_energy, uav_sensor)
             continue
         q = f.uav_ground_p(rid, cfg.occlusion)
         ground = ((Layer.GROUND, q),) if q > 0 else ()
         uav_sensor = SensorSpec(range_m=f.uav_range(rid), visible_layers=(Layer.SHARED, Layer.AERIAL),
-                                layer_p_detect=ground)
+                                layer_p_detect=ground, ground_veg_occlusion=k)
         robots[rid] = RobotSpec(rid, RobotType.UAV, f.uav_speed, f.uav_energy, uav_sensor)
     init = {"ugv0": RobotInit(node=depot), "uav0": RobotInit(docked_on="ugv0"),
             "uav1": RobotInit(position=tuple(road.positions[depot]))}  # the dock takes one UAV at a time

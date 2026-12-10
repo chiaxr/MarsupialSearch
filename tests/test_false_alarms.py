@@ -29,7 +29,7 @@ from marsupial_search.sim import SimConfig, Simulator, generate_scenario
 from marsupial_search.sim.evaluation import look_events, predicted_find_times, target_free
 from marsupial_search.sim.false_alarms import FalseAlarms, SightingBelief
 from scipy.special import ndtri
-from marsupial_search.sim.generator import TARGET_VISIBILITY
+from marsupial_search.sim.generator import CLUTTER_WEIGHTS
 from marsupial_search.sim.scenario_bases import small
 from marsupial_search.sim.simulator import robot_sensing
 
@@ -385,7 +385,7 @@ def test_the_generator_places_decoys_by_terrain_on_their_own_stream():
     assert np.array_equal(plain.prior, fa.prior) and plain.target_xy == fa.target_xy
     assert np.array_equal(plain.graphs[RobotType.UGV].positions, fa.graphs[RobotType.UGV].positions)
     f = fa.false_alarms
-    w = np.asarray(TARGET_VISIBILITY["car"].clutter)[fa.terrain]
+    w = np.asarray(CLUTTER_WEIGHTS["car"])[fa.terrain]
     assert np.allclose(f.clutter, cfg.clutter_per_km2 * 1e-6 * w) and np.allclose(f.decoy_density, 20e-6 * w)
     area = (fa.grid.resolution ** 2) * f.decoy_density.sum()
     assert len(f.decoys) == pytest.approx(area, abs=4 * np.sqrt(area))

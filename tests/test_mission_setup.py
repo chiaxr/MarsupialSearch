@@ -33,7 +33,7 @@ from marsupial_search.sim import SimConfig, Simulator, generate_scenario
 from marsupial_search.sim import generator as gen
 from marsupial_search.sim.false_alarms import calibration
 from marsupial_search.sim.scenario_bases import small
-from marsupial_search.sim.visibility import Occlusion, occlusion_map
+from marsupial_search.sim.visibility import Cover, occlusion_map
 
 GRID = GridSpec(origin=(100.0, 200.0), resolution=10.0, shape=(30, 40))  # 400 m x 300 m
 # Nodes in the trees, on open ground, and on open ground 15 m from the town (within the clearance).
@@ -167,7 +167,7 @@ def test_refuses_the_range_test_and_bad_settings():
 def test_default_rendezvous_rule_matches_the_generator(seed):
     cfg = small(seed)
     sc = generate_scenario(cfg)
-    cover = Occlusion(canopy=sc.meta["tree_cover"], canyon=sc.meta["building_canyon"])
+    cover = Cover(canopy=sc.meta["tree_cover"], canyon=sc.meta["building_canyon"])
     xy = sc.graphs[RobotType.UGV].positions
     expected = gen._rendezvous(cfg, sc.grid, sc.terrain, cover, xy)
     got = rendezvous_flags(sc.grid, occlusion_map(sc.terrain, cover), xy, cfg.rendezvous_max_canopy,
@@ -196,7 +196,7 @@ def test_deployment_with_the_simulators_inputs_gets_its_setup(target):
     sc = generate_scenario(cfg)
     sim = Simulator(sc, SimConfig(confirm_by=("uav0",), confirm_test="sighting")).setup
     fa = sc.false_alarms
-    site = SiteInputs(grid=sc.grid, prior=sc.prior, occlusion=occlusion_map(sc.terrain, sc.occlusion),
+    site = SiteInputs(grid=sc.grid, prior=sc.prior, occlusion=sc.occlusion,
                       ugv_graph=sc.graphs[RobotType.UGV], uav_graph=sc.graphs[RobotType.UAV],
                       lookalike_density=fa.decoy_density)
     air = [rid for rid, s in sc.robots.items() if s.robot_type == RobotType.UAV and rid != "uav0"]

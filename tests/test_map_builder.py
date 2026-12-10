@@ -13,7 +13,7 @@ import pytest
 import yaml
 from PIL import Image
 
-from marsupial_search.core import RobotType
+from marsupial_search.core import OcclusionType, RobotType
 from marsupial_search.realmap.build import AreaConfig
 from marsupial_search.realmap.ui import MapService, UserError, make_server
 from marsupial_search.realmap.ui.service import JobRunner
@@ -121,7 +121,8 @@ def test_canopy_edits_set_the_tree_cover(svc):
     tree = sc.meta["tree_cover"]
     assert tree[cell] == pytest.approx(0.9)
     assert tree[g.world_to_cell(100, 100)] == 0.0  # the wood, cleared
-    assert np.allclose(sc.occlusion.canopy, tree)  # what the sensors see
+    trees = sc.occlusion.occlusion_type == int(OcclusionType.TREE)
+    assert np.allclose(np.where(trees, sc.occlusion.degree, 0.0), tree)  # what the sensors see
     assert "cell(s) set to 0.90" in sc.meta["map_edits"][0]
 
 

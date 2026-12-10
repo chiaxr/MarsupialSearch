@@ -16,7 +16,7 @@ from matplotlib.colors import ListedColormap
 from matplotlib.patches import Patch
 from scipy.sparse.csgraph import connected_components
 
-from marsupial_search.core import EventType, RobotMode, RobotType, Terrain
+from marsupial_search.core import EventType, OcclusionType, RobotMode, RobotType, Terrain
 from marsupial_search.sim import MissionResult, Scenario
 
 TERRAIN_COLORS = {
@@ -204,7 +204,10 @@ def draw_cover(ax, scenario: Scenario, cbar: bool = True) -> bool:
     roads), with the roads and the rendezvous points chosen from them, and the tree-cover limit for a
     rendezvous point as a contour. False (nothing drawn) for a scenario without them."""
     m, g = scenario.meta, scenario.grid
-    canopy = m.get("tree_cover", None if scenario.occlusion is None else scenario.occlusion.canopy)
+    canopy = m.get("tree_cover")
+    if canopy is None and scenario.occlusion is not None:  # (a scenario built by hand: its trees' degree)
+        occ = scenario.occlusion
+        canopy = np.where(occ.occlusion_type == int(OcclusionType.TREE), occ.degree, 0.0)
     if canopy is None:
         return False
     urban = scenario.terrain == int(Terrain.URBAN)

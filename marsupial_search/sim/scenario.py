@@ -17,8 +17,9 @@ from marsupial_search.core import (
     TraversabilityGraph,
 )
 
+from marsupial_search.interface import OcclusionMap, TargetClassSpec
+
 from .false_alarms import FalseAlarms
-from .visibility import Occlusion
 
 
 @dataclass(frozen=True)
@@ -65,8 +66,12 @@ class Scenario:
     road_mismatch: MapMismatch = field(default_factory=MapMismatch)
     # The terrain as the robots know it (None: ``terrain``): roads missing from the map are vegetation.
     map_terrain: Optional[np.ndarray] = None
-    # What hides the target and the roads from the sensors (the simulator's: never shown to the robots; None: nothing).
-    occlusion: Optional[Occlusion] = None
+    # What hides the target and the roads from the sensors, as the interface has it (the simulator's ground truth:
+    # never shown to the robots; None: nothing). The tree cover and canyons it came from are in meta.
+    occlusion: Optional[OcclusionMap] = None
+    # The target's class: its per-look factors and visibility split (None: seen from the ground only under every
+    # occluder, at full per-look factors).
+    target: Optional[TargetClassSpec] = None
     # What a UAV flying high mistakes for the target, and how far off its sightings are (the simulator's: None: nothing).
     false_alarms: Optional[FalseAlarms] = None
 

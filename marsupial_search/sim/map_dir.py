@@ -80,7 +80,7 @@ from scipy.spatial import cKDTree
 from marsupial_search.core import GridSpec, Terrain, TraversabilityGraph
 
 from .geo import LocalFrame
-from .visibility import Occlusion
+from .visibility import Cover
 
 MAP_FORMAT = 1
 EDIT_KINDS = ("road", "remove", "rendezvous", "no_rendezvous", "no_target", "label", "move", "remove_edge",
@@ -689,9 +689,7 @@ def load_world(cfg):
         canopy[cells] = float(np.clip(value, 0.0, 1.0))
         edit_log.append(f"edit {f['_i']}: canopy: {int(cells.sum())} cell(s) set to {float(value):.2f}")
     canyon = np.where(urban, layers.get("canyon", np.ones(grid.shape)), 0.0)
-    tv = gen.TARGET_VISIBILITY.get(cfg.target_object, gen.TargetVisibility(0.0, 0.0, 1.0, 1.0))
-    cover = Occlusion(canopy=canopy, canyon=canyon, ground_veg_occlusion=cfg.ground_veg_occlusion,
-                      air_p=tv.air_p, ground_p=tv.ground_p)
+    cover = Cover(canopy=canopy, canyon=canyon)  # (the occlusion map: generator.assemble_scenario)
 
     labels = {k[len("label_"):]: v.astype(bool) for k, v in layers.items() if k.startswith("label_")}
     for f in by_kind["label"]:

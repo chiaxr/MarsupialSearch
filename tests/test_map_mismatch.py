@@ -187,9 +187,9 @@ def test_trees_cover_unmapped_roads_more(seed):
     road = int(Terrain.ROAD)
     unmapped = (more.terrain == road) & (more.map_terrain != road)
     mapped = (more.terrain == road) & ~unmapped
-    assert unmapped.any() and np.allclose(more.occlusion.canopy[mapped], plain.occlusion.canopy[mapped])
-    assert np.allclose(more.occlusion.canopy[unmapped], 0.9 / base.road_canopy * plain.occlusion.canopy[unmapped])
-    assert more.occlusion.canopy[unmapped].mean() > more.occlusion.canopy[mapped].mean()
+    assert unmapped.any() and np.allclose(more.meta["tree_cover"][mapped], plain.meta["tree_cover"][mapped])
+    assert np.allclose(more.meta["tree_cover"][unmapped], 0.9 / base.road_canopy * plain.meta["tree_cover"][unmapped])
+    assert more.meta["tree_cover"][unmapped].mean() > more.meta["tree_cover"][mapped].mean()
     # The target's layers follow the canopy: under more trees, more of an unmapped road's mass is hidden from the air.
     from marsupial_search.core import Layer
     assert (more.layer_fractions[Layer.GROUND][unmapped] >= plain.layer_fractions[Layer.GROUND][unmapped] - 1e-12).all()
@@ -308,7 +308,7 @@ def test_rendezvous_points_are_the_road_nodes_with_open_ground_round_them(occlus
     if occlusion:  # open ground: no trees over the limit and no town within the clearance
         X, Y = sc.grid.cell_centers()
         cells = np.c_[X.ravel(), Y.ravel()]
-        closed = ((sc.occlusion.canopy > cfg.rendezvous_max_canopy) | (sc.terrain == int(Terrain.URBAN))).ravel()
+        closed = ((sc.meta["tree_cover"] > cfg.rendezvous_max_canopy) | (sc.terrain == int(Terrain.URBAN))).ravel()
         for n in range(true.n_nodes):
             r, c = sc.grid.world_to_cell(*true.positions[n])
             near = np.hypot(*(cells - true.positions[n]).T) <= cfg.rendezvous_clearance_m

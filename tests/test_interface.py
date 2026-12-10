@@ -1,6 +1,8 @@
 """The interface's input types (marsupial_search.interface, interfaces.md §1): what they accept and
 what they reject at construction."""
 
+import dataclasses
+
 import numpy as np
 import pytest
 
@@ -159,12 +161,13 @@ def test_layer_fractions_per_occluder_type():
 
 
 def test_detection_per_occluder_type():
-    air = maps.detection_map(UAV, ONE_OF_EACH, air_p=0.8, recall=0.9)
+    air = maps.detection_map(UAV, ONE_OF_EACH, TARGET_CLASSES["hiker"], recall=0.9)  # air_p 0.8
     # From the air: SHARED and AERIAL at a r; GROUND times v_air (0, 1 - o, 0).
     np.testing.assert_allclose(air[Layer.SHARED, 0], 0.72)
     np.testing.assert_allclose(air[Layer.AERIAL, 0], 0.72)
     np.testing.assert_allclose(air[Layer.GROUND, 0], [0.0, 0.72 * 0.6, 0.0])
-    ground = maps.detection_map(UGV, ONE_OF_EACH, ground_veg_occlusion=0.5)
+    ugv = dataclasses.replace(UGV, sensor=dataclasses.replace(UGV.sensor, ground_veg_occlusion=0.5))
+    ground = maps.detection_map(ugv, ONE_OF_EACH)
     # From the ground: v_ground (1 - k o, 1, 1) on SHARED and GROUND; AERIAL 0 by the sensor.
     np.testing.assert_allclose(ground[Layer.SHARED, 0], [0.8, 1.0, 1.0])
     np.testing.assert_allclose(ground[Layer.GROUND, 0], [0.8, 1.0, 1.0])

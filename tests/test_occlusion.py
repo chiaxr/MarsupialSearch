@@ -18,6 +18,7 @@ from marsupial_search.core import (
     GoToPoint,
     GraphKnowledge,
     Layer,
+    OcclusionType,
     RobotMode,
     RobotState,
     RobotType,
@@ -27,7 +28,8 @@ from marsupial_search.core import (
 )
 from marsupial_search.sim import SimConfig, Simulator, generate_scenario, resample_target
 from marsupial_search.sim.scenario import MapMismatch
-from marsupial_search.sim.visibility import Occlusion, detection_map, road_observability
+from marsupial_search.interface import default_target_class
+from marsupial_search.sim.visibility import Cover, detection_map, occlusion_map, road_observability
 from marsupial_search.sim.scenario_bases import small
 
 S, A, G = int(Layer.SHARED), int(Layer.AERIAL), int(Layer.GROUND)
@@ -39,45 +41,47 @@ def _occluded(canopy=0.6, canyon=2.0, ground_veg=0.5, air_p=0.8, uav="air", **kw
     ``uav="ground"``, flying at street level)."""
     sc = make_line_scenario(urban_right_half=True, **kw)
     urban = sc.terrain == int(Terrain.URBAN)
-    occ = Occlusion(canopy=np.where(urban, 0.0, canopy), canyon=np.where(urban, canyon, 0.0),
-                    ground_veg_occlusion=ground_veg, air_p=air_p, ground_p=1.0)
+    occ = occlusion_map(sc.terrain, Cover(canopy=np.where(urban, 0.0, canopy), canyon=np.where(urban, canyon, 0.0)))
+    target = dataclasses.replace(default_target_class("t"), air_p=air_p)
     sensor = SensorSpec(60.0, (Layer.SHARED, Layer.AERIAL), layer_p_detect=((Layer.GROUND, 1.0),)) if uav == "air" \
         else SensorSpec(60.0, (Layer.SHARED, Layer.GROUND), viewpoint="ground")
     robots = {**sc.robots, "uav0": dataclasses.replace(sc.robots["uav0"], sensor=sensor)}
-    return dataclasses.replace(sc, occlusion=occ, robots=robots)
+    robots = {rid: dataclasses.replace(r, sensor=dataclasses.replace(r.sensor, ground_veg_occlusion=ground_veg))
+              for rid, r in robots.items()}
+    return dataclasses.replace(sc, occlusion=occ, target=target, robots=robots)
 
 
 # ------------------------------------------------------------------- the model
 def test_with_no_occlusion_a_look_detects_with_the_sensors_own_probability():
     sc = make_line_scenario(urban_right_half=True)
     for spec in sc.robots.values():
-        p = detection_map(spec, sc.terrain, None)
+        p = detection_map(spec, sc.grid.shape, None)
         assert p.shape == (3,) + sc.grid.shape and np.array_equal(p, np.broadcast_to(
             spec.sensor.layer_p()[:, None, None], p.shape))
-        assert (road_observability(spec, sc.grid, sc.terrain, None, sc.graphs[RobotType.UGV].positions) == 1).all()
+        assert (road_observability(spec, sc.grid, None, sc.graphs[RobotType.UGV].positions) == 1).all()
 
 
 def test_each_viewpoint_sees_what_occlusion_leaves_it():
     sc = _occluded()
     urban = sc.terrain == int(Terrain.URBAN)
-    air = detection_map(sc.robots["uav0"], sc.terrain, sc.occlusion)
+    air = detection_map(sc.robots["uav0"], sc.grid.shape, sc.occlusion, sc.target)
     # From the air: roofs and the open (times the class's 0.8); street level by the canyon (1 / (2 · 2));
     # under the canopy (the ground layer outside town), nothing.
     assert np.allclose(air[S], 0.8) and np.allclose(air[A], 0.8)
     assert np.allclose(air[G][urban], 0.8 * 0.25) and np.allclose(air[G][~urban], 0.0)
     # From the ground: never a roof; through the trees, 1 - 0.5 · 0.6 of what it sees.
-    ugv = detection_map(sc.robots["ugv0"], sc.terrain, sc.occlusion)
+    ugv = detection_map(sc.robots["ugv0"], sc.grid.shape, sc.occlusion, sc.target)
     assert np.allclose(ugv[A], 0.0) and np.allclose(ugv[[S, G]][:, urban], 1.0)
     assert np.allclose(ugv[[S, G]][:, ~urban], 0.7)
     # A UAV at street level with a front-facing camera sees as the UGV does.
     low = _occluded(uav="ground")
-    assert np.array_equal(detection_map(low.robots["uav0"], low.terrain, low.occlusion), ugv)
+    assert np.array_equal(detection_map(low.robots["uav0"], low.grid.shape, low.occlusion, low.target), ugv)
     # Road nodes: from the air, under the trees by 1 - canopy, in town by the canyon; from the ground, all.
     road = sc.graphs[RobotType.UGV].positions
-    o = road_observability(sc.robots["uav0"], sc.grid, sc.terrain, sc.occlusion, road)
+    o = road_observability(sc.robots["uav0"], sc.grid, sc.occlusion, road)
     assert np.allclose(o[road[:, 0] < 500], 0.4) and np.allclose(o[road[:, 0] > 500], 0.25)
-    assert (road_observability(sc.robots["ugv0"], sc.grid, sc.terrain, sc.occlusion, road) == 1).all()
-    assert road_observability(sc.robots["uav0"], sc.grid, sc.terrain, sc.occlusion, np.array([[np.nan, np.nan]])) == 0
+    assert (road_observability(sc.robots["ugv0"], sc.grid, sc.occlusion, road) == 1).all()
+    assert road_observability(sc.robots["uav0"], sc.grid, sc.occlusion, np.array([[np.nan, np.nan]])) == 0
 
 
 # --------------------------------------------------------------- the generator
@@ -87,15 +91,20 @@ def test_the_generator_splits_layers_by_canopy_and_target_class(obj):
                               fleet=dataclasses.replace(small(1).fleet, uav_viewpoints={"uav0": "ground"}))
     sc = generate_scenario(cfg)
     occ, urban = sc.occlusion, sc.terrain == int(Terrain.URBAN)
-    assert ((occ.canopy >= 0) & (occ.canopy <= 1)).all() and (occ.canopy[urban] == 0).all() and (occ.canyon[~urban] == 0).all()
-    assert occ.canopy[sc.terrain == int(Terrain.VEGETATION)].mean() > occ.canopy[sc.terrain == int(Terrain.ROAD)].mean() > 0
+    canopy, canyon = sc.meta["tree_cover"], sc.meta["building_canyon"]
+    assert ((canopy >= 0) & (canopy <= 1)).all() and (canopy[urban] == 0).all() and (canyon[~urban] == 0).all()
+    assert canopy[sc.terrain == int(Terrain.VEGETATION)].mean() > canopy[sc.terrain == int(Terrain.ROAD)].mean() > 0
+    # as the interface's occlusion map: buildings in town, trees (degree = tree cover) elsewhere
+    assert (occ.occlusion_type[urban] == int(OcclusionType.BUILDING)).all()
+    assert (occ.occlusion_type[~urban] == int(OcclusionType.TREE)).all() and np.array_equal(occ.degree[~urban], canopy[~urban])
+    assert sc.target.name == obj and sc.robots["ugv0"].sensor.ground_veg_occlusion == cfg.ground_veg_occlusion
     lf = sc.layer_fractions
-    assert np.allclose(lf.sum(0), 1.0) and np.allclose(lf[G][~urban], occ.canopy[~urban])
+    assert np.allclose(lf.sum(0), 1.0) and np.allclose(lf[G][~urban], canopy[~urban])
     assert np.allclose(lf[A][urban], 0.2 if obj == "hiker" else 0.0)
     assert sc.robots["uav0"].sensor.viewpoint == "ground" and sc.robots["uav0"].sensor.seen_layers == (S, G)
     assert dict(sc.robots["uav1"].sensor.layer_p_detect) == {Layer.GROUND: 1.0}  # the canyon sets the chance
     # Confirmable targets: only where, and in a layer, the UGV's look can detect them (never on a roof).
-    ugv = detection_map(sc.robots["ugv0"], sc.terrain, occ)
+    ugv = detection_map(sc.robots["ugv0"], sc.grid.shape, occ, sc.target)
     rng = np.random.default_rng(0)
     for _ in range(100):
         t = resample_target(sc, rng)
@@ -117,7 +126,7 @@ def test_roads_under_trees_are_more_often_missing_from_the_map():
         road = sc.true_road(blocked=False)
         r, c = (np.clip((road.positions[:, k] // sc.grid.resolution).astype(int), 0, n - 1)
                 for k, n in ((1, sc.grid.rows), (0, sc.grid.cols)))
-        canopy = sc.occlusion.canopy[r, c]
+        canopy = sc.meta["tree_cover"][r, c]
         under.append(canopy[sorted(sc.road_mismatch.new_nodes)].mean())
         all_.append(canopy.mean())
     assert np.mean(under) > np.mean(all_)
@@ -214,7 +223,7 @@ def test_the_robots_get_detection_probabilities_and_hidden_nodes_but_not_the_occ
     sim = Simulator(sc, SimConfig(terminate_on=()))
     assert not hasattr(sim.setup, "occlusion")
     for rid, spec in sc.robots.items():  # the simulator's own, per robot
-        assert np.array_equal(sim.setup.detection[rid], detection_map(spec, sc.terrain, sc.occlusion))
+        assert np.array_equal(sim.setup.detection[rid], detection_map(spec, sc.grid.shape, sc.occlusion, sc.target))
     # uav0 over the trees (canopy 1: no road node made out from the air) is told which it could not make out.
     sim.step({"uav0": Undock()})
     for _ in range(5):

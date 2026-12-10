@@ -5,7 +5,7 @@ false-sighting model.
 The occluder types, with ``o`` the degree:
 
 * ``TREE``: from the air nothing beneath it is seen (v_air = 0); from the ground a look sees past
-  it with v_ground = 1 - k o (``ground_veg_occlusion``);
+  it with v_ground = 1 - k o (the sensor's ``ground_veg_occlusion``);
 * ``BUILDING``: from the air a look sees the street floor with v_air = 1 - o; from the ground it
   hides nothing (v_ground = 1);
 * ``OTHER``: from the air as ``TREE``; from the ground it hides nothing.
@@ -34,7 +34,7 @@ from marsupial_search.core import (
 from .inputs import DetectorCalibration, OcclusionMap, TargetClassSpec
 
 AIR, GROUND = "air", "ground"
-GROUND_VEG_OCCLUSION = 0.3  # k: from the ground, the share of tree occlusion that still hides a look
+GROUND_VEG_OCCLUSION = 0.3  # k's default (SensorSpec.ground_veg_occlusion)
 
 
 def viewpoint(spec: RobotSpec) -> str:
@@ -75,20 +75,21 @@ def ground_visibility(occlusion: OcclusionMap, ground_veg_occlusion: float = GRO
                     1.0 - ground_veg_occlusion * occlusion.degree, 1.0)
 
 
-def detection_map(spec: RobotSpec, occlusion: OcclusionMap, *, air_p: float = 1.0, ground_p: float = 1.0,
-                  ground_veg_occlusion: float = GROUND_VEG_OCCLUSION, recall: float = 1.0) -> np.ndarray:
+def detection_map(spec: RobotSpec, occlusion: OcclusionMap, target: Optional[TargetClassSpec] = None,
+                  recall: float = 1.0) -> np.ndarray:
     """Per layer and cell, shape (N_LAYERS, H, W): the chance a look by ``spec``'s sensor detects a
     target there. The sensor's own ``layer_p``, times the target class's factor for its viewpoint
-    (``air_p`` or ``ground_p``) and the detector's ``recall``; from the air, ``GROUND`` also times
-    v_air; from the ground, every layer times v_ground."""
+    (``air_p`` or ``ground_p``; 1 with no ``target``) and the detector's ``recall``; from the air,
+    ``GROUND`` also times v_air; from the ground, every layer times v_ground (with the sensor's
+    ``ground_veg_occlusion``)."""
     lp = spec.sensor.layer_p()
     p = np.broadcast_to(lp[:, None, None], (len(lp),) + occlusion.shape).copy()
     if viewpoint(spec) == AIR:
         p[Layer.GROUND] *= air_visibility(occlusion)
-        p *= air_p
+        p *= 1.0 if target is None else target.air_p
     else:
-        p *= ground_visibility(occlusion, ground_veg_occlusion)
-        p *= ground_p
+        p *= ground_visibility(occlusion, spec.sensor.ground_veg_occlusion)
+        p *= 1.0 if target is None else target.ground_p
     if recall != 1.0:
         p = p * recall
     return p

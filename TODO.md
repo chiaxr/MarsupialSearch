@@ -68,30 +68,45 @@ import it, and it must not import `sim`, `viz` or `realmap`.
 
 ## 2. Occlusion map and visibility split in the code
 
-- [ ] Replace the simulator's `Occlusion` (`sim/visibility.py:47`: `canopy`, `canyon`,
+- [x] Replace the simulator's `Occlusion` (`sim/visibility.py:47`: `canopy`, `canyon`,
   `ground_veg_occlusion`, `air_p`, `ground_p`) with the new `OcclusionMap`, keeping the ground
   truth in the simulator. Conversion from what the generator and map folders produce today:
   - non-town cells: `TREE`, $o$ = `canopy`;
   - town cells (`terrain == URBAN`): `BUILDING`, $o = 1 - \min(1,\ 1/(2\,\text{canyon}))$.
-- [ ] Move `ground_veg_occlusion` ($k$) to the sensor: a field on `SensorSpec` (default 0.3 for a
-  ground viewpoint). Move `air_p` and `ground_p` to `TargetClassSpec`.
-- [ ] Replace `TargetVisibility.urban_roof` / `urban_open` (`sim/generator.py:309`) with the split
+  Done: `Scenario.occlusion` is an `OcclusionMap`, converted once at the end of
+  `assemble_scenario` (`sim.visibility.occlusion_map`). The generator and map folders still draw
+  tree cover and canyons (`sim.visibility.Cover`: the unmapped roads under trees and the
+  rendezvous clearing work on them); they stay in `meta["tree_cover"]`, `meta["building_canyon"]`.
+- [x] Move `ground_veg_occlusion` ($k$) to the sensor: a field on `SensorSpec` (default 0.3 for a
+  ground viewpoint). Move `air_p` and `ground_p` to `TargetClassSpec`. Done: the builders read
+  them there (`maps.detection_map(spec, occlusion, target)`); `Scenario.target` holds the class.
+- [x] Replace `TargetVisibility.urban_roof` / `urban_open` (`sim/generator.py:309`) with the split
   per occluder type. Defaults: `TREE` $(1, 0, 0)$ for every class; `BUILDING` car $(1, 0, 0)$, hiker
-  $(0.8, 0.2, 0)$, building $(0, 0, 1)$; `OTHER` $(1, 0, 0)$.
-- [ ] Implement `OTHER` (no code handles it yet): permanent like `TREE`; from the air, nothing
-  beneath it; from the ground, no loss ($v_{\text{ground}} = 1$).
-- [ ] Map folders (`sim/map_dir.py`, `layers.npz` holds `canopy` and `canyon`): convert on load, or
+  $(0.8, 0.2, 0)$, building $(0, 0, 1)$; `OTHER` $(1, 0, 0)$. Done: the generator uses
+  `interface.TARGET_CLASSES`; what is left of `TargetVisibility` is the clutter weights per
+  terrain (`CLUTTER_WEIGHTS`, an open decision: §9).
+- [x] Implement `OTHER` (no code handles it yet): permanent like `TREE`; from the air, nothing
+  beneath it; from the ground, no loss ($v_{\text{ground}} = 1$). Done in the builders (layer
+  fractions, detection, roads, rendezvous flags; `tests/test_interface.py`). Nothing produces it
+  yet: the generator and map folders draw only trees and buildings.
+- [x] Map folders (`sim/map_dir.py`, `layers.npz` holds `canopy` and `canyon`): convert on load, or
   store `degree` and `occlusion_type` directly. Decide how the `canopy` edit (`map_dir.py:52`) maps
-  onto the new layers, and whether to add an `occlusion_type` edit.
-- [ ] The map builder UI (`realmap/ui/`) draws tree cover; show the occlusion map instead.
+  onto the new layers, and whether to add an `occlusion_type` edit. Done: converted on load (as
+  the generator's); a `canopy` edit sets the tree degree outside towns, as before. No
+  `occlusion_type` edit yet: add it with the first map that has `OTHER` cells or trees in town
+  (§9, mixed cells), with `occlusion.npz` (§7).
+- [ ] The map builder UI (`realmap/ui/service.py`, its tree-cover layer from `meta["tree_cover"]`):
+  keep the tree cover (a tree's degree is its tree cover, and it sets the rendezvous points), and
+  with occlusion on, shade town cells by their building degree instead of one flat colour, with a
+  colour for `OTHER` cells once a map has any. As the plots (§7).
 
 ## 3. Move the builders into `core` (or the interface package)
 
 Done: they are in `marsupial_search/interface/maps.py`, on the `OcclusionMap` and
-`DetectorCalibration` of §1, and `sim` calls them through thin wrappers that keep their
-signatures. `sim.visibility.occlusion_map` converts the simulator's canopy, canyon and town
-mask (it refuses tree cover in a town cell, which no map has today: §9, mixed cells), and
-`sim.generator.target_class` turns `TargetVisibility` into a `TargetClassSpec`.
+`DetectorCalibration` of §1, and `sim` calls them through thin wrappers (since §2 they take the
+scenario's occlusion map and target class). `sim.visibility.occlusion_map` converts the
+simulator's canopy, canyon and town mask (it refuses tree cover in a town cell, which no map has
+today: §9, mixed cells), and the target classes are `interface.TARGET_CLASSES` (since §2).
 
 - [x] **Layer fractions:** `maps.layer_fractions` (the generator's inline code without occlusion stays:
   that mode is simulator-only).
@@ -142,7 +157,8 @@ a deployment knows what it is running with.
   `TargetVisibility(0, 0, 1, 1)` with all-`(1, 1, 1)` clutter weights (`sim/generator.py:1265`).
   Pick an explicit default, e.g. ground only under every occluder, and warn.
   Done: `interface.setup.target_class(name)` falls back to `default_target_class` (ground only
-  everywhere) with a warning. The generator keeps its own fallback until §2.
+  everywhere) with a warning. The generator refuses an unknown class with occlusion, and without
+  it gives the scenario no target class (the simulator then uses `default_target_class`).
 - [x] **Calibration**: the `SightingScores` defaults and `sigma_m` = 15 m are placeholders. Warn when
   a robot that may sight falsely runs on them.
   Done when no calibrations are given (every robot that may sight falsely gets the placeholders,
@@ -224,8 +240,8 @@ a deployment knows what it is running with.
 - [x] **`confirm_test`**: parameters.md (*Mission settings*) specifies `"sighting"` for deployment. Keep `"range"` for
   the simulator, but have the deployment builder refuse it.
   Done: `build_mission_setup` refuses `"range"` unless `allow_range_test`.
-- [ ] **`SightingModel`**: unchanged, but document that its maps are derived (`decoys` from the
-  density, `false_alarms` = clutter + decoys).
+- [x] **`SightingModel`**: unchanged, but document that its maps are derived (`decoys` from the
+  density, `false_alarms` = clutter + decoys). Done in its docstring.
 - [ ] Consider a `MissionSetup.target_class` field, so controllers and logs know which split and
   factors were used.
 - [ ] **Merge certain detections into `sightings`** (interfaces.md §2.1). `LocalBeliefUpdate` today
@@ -246,18 +262,23 @@ a deployment knows what it is running with.
 
 ## 7. Simulator and generator
 
-- [ ] Generator: produce the occlusion map in the new form (or convert at the end of
+- [x] Generator: produce the occlusion map in the new form (or convert at the end of
   `_occlusion`, `sim/generator.py:1177`), and the look-alike density map from
   `decoys_per_km2` × terrain weights (`_false_alarms`, `sim/generator.py:1260`), then place decoys
-  from that map.
+  from that map. Done: the occlusion map at the end of `assemble_scenario` (§2); the density was
+  already a map (`FalseAlarms.decoy_density`), the decoys placed from it.
 - [x] `Simulator` (`sim/simulator.py:264-311`, where `detection` and `sightings` are built): call the
   interface builder instead of `detection_map`, `air_detection` and `sighting_model` directly.
   Done: `Simulator.__init__` calls `build_mission_setup`; `sim.simulator.robot_sensing` (the truth
   the simulator draws from) calls `interface.setup.robot_sensing`.
 - [ ] Map folders: optional `lookalikes/<class>.npy` (per m²) and `occlusion.npz`; fall back to the
   current layers when absent.
-- [ ] Plots (`viz/plot.py`): draw the occlusion map (degree, coloured by type) instead of the
-  tree-cover panel.
+- [ ] Plots (`viz/plot.py`, `draw_cover`): keep the tree-cover panel (outside towns it is the
+  trees' occlusion degree, its dotted contour is the rendezvous limit, and with occlusion off it
+  still explains the rendezvous points). With occlusion on, shade town cells by their building
+  degree (the share of street floor a look from above misses, 0 to about 0.75 at the generator's
+  canyons) instead of the flat town colour, and give `OTHER` cells a colour of their own once a
+  map has any.
 
 ## 8. Tests
 
@@ -280,9 +301,10 @@ a deployment knows what it is running with.
   wall-clock columns, which the diff skips). Recorded with the msgpack radio codec; the pickle-codec
   one (commit c9e6faa) is kept in `outputs/regression_baseline_pickle/`: the two match except
   for the radio byte columns (`--ignore 'radio_*bytes*'`), msgpack being 15 % smaller.
-- [ ] Defaults: a `SiteInputs` with every optional input missing builds a valid `MissionSetup`.
-- [ ] Validation: a split not summing to 1, a `degree` outside $[0, 1]$, an unknown occluder
-  value or a negative prior are rejected.
+- [x] Defaults: a `SiteInputs` with every optional input missing builds a valid `MissionSetup`
+  (`tests/test_mission_setup.py`).
+- [x] Validation: a split not summing to 1, a `degree` outside $[0, 1]$, an unknown occluder
+  value or a negative prior are rejected (`tests/test_interface.py`).
 - [ ] Online adapters: an `OcclusionReport` with `valid` false gives the prior-map `p_detect` there
   and marks road nodes `hidden`; a node over `hidden_max_degree` is hidden; a VLM `hidden` node
   stays hidden whatever the occlusion; no report and no VLM list still gives hidden nodes from the

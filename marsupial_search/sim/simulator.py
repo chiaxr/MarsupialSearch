@@ -78,12 +78,17 @@ from .radio import _SIZE_KEYS as _RADIO_SIZE_KEYS
 from .radio import _STAT_KEYS as _RADIO_STAT_KEYS
 from .radio import RadioChannel, RadioConfig
 from .scenario import Scenario
-from marsupial_search.core import OcclusionType
-from marsupial_search.interface import GROUND_ONLY, SightingOptions, SiteInputs, TargetClassSpec, build_mission_setup
+from marsupial_search.interface import (
+    SightingOptions,
+    SiteInputs,
+    TargetClassSpec,
+    build_mission_setup,
+    default_target_class,
+)
 from marsupial_search.interface.setup import robot_sensing as setup_sensing
 
 from .false_alarms import SightingBelief, calibration, draw_score
-from .visibility import occlusion_map, road_observability
+from .visibility import road_observability
 
 _EPS = 1e-9
 _SIGHTING_KEYS = ("sightings_target", "sightings_decoy", "sightings_clutter")  # per robot with false sightings
@@ -267,20 +272,16 @@ class MissionResult:
 def scenario_site(scenario: Scenario) -> SiteInputs:
     """The scenario as the interface's site inputs: the robots' map (graphs, prior), the true
     occlusion (``None`` in the occlusion-free mode) and the true look-alike density."""
-    occ = None if scenario.occlusion is None else occlusion_map(scenario.terrain, scenario.occlusion)
     fa = scenario.false_alarms
-    return SiteInputs(grid=scenario.grid, prior=scenario.prior, occlusion=occ,
+    return SiteInputs(grid=scenario.grid, prior=scenario.prior, occlusion=scenario.occlusion,
                       ugv_graph=scenario.graphs[RobotType.UGV], uav_graph=scenario.graphs.get(RobotType.UAV),
                       lookalike_density=None if fa is None else fa.decoy_density)
 
 
 def scenario_target(scenario: Scenario) -> TargetClassSpec:
-    """The target class's per-look factors, from the scenario's occlusion. Its split is not used:
-    the simulator gives the layer fractions its generator drew (``Scenario.layer_fractions``)."""
-    occ = scenario.occlusion
-    return TargetClassSpec("scenario", air_p=1.0 if occ is None else occ.air_p,
-                           ground_p=1.0 if occ is None else occ.ground_p,
-                           split={t: GROUND_ONLY for t in OcclusionType})
+    """The scenario's target class (``Scenario.target``; none: seen from the ground only, at full
+    per-look factors). The simulator gives the layer fractions its generator drew."""
+    return scenario.target or default_target_class("scenario")
 
 
 def _sensing_args(scenario: Scenario) -> dict:
@@ -288,9 +289,7 @@ def _sensing_args(scenario: Scenario) -> dict:
     from the scenario: per robot, the true detector calibration (every robot, with false alarms: the
     builder keeps those that look from the air and do not confirm)."""
     fa = scenario.false_alarms
-    k = scenario.occlusion.ground_veg_occlusion if scenario.occlusion is not None else 0.0
-    return dict(calibrations={} if fa is None else {rid: calibration(fa) for rid in scenario.robots},
-                ground_veg_occlusion=k)
+    return dict(calibrations={} if fa is None else {rid: calibration(fa) for rid in scenario.robots})
 
 
 def robot_sensing(scenario: Scenario, confirmers: tuple[str, ...]) -> tuple[dict[str, np.ndarray], dict]:
@@ -299,8 +298,7 @@ def robot_sensing(scenario: Scenario, confirmers: tuple[str, ...]) -> tuple[dict
     their :class:`~marsupial_search.core.SightingModel` (the truth: what the simulator draws from)."""
     site, args = scenario_site(scenario), _sensing_args(scenario)
     return setup_sensing(scenario.robots, scenario.layer_fractions, site.occlusion, scenario_target(scenario),
-                         args["calibrations"], site.lookalike_density, confirmers,
-                         ground_veg_occlusion=args["ground_veg_occlusion"], omit_empty=False)
+                         args["calibrations"], site.lookalike_density, confirmers, omit_empty=False)
 
 
 def confirmers_of(scenario: Scenario, config: SimConfig) -> tuple[str, ...]:
@@ -386,7 +384,7 @@ class Simulator:
         if sc.occlusion is not None:
             full = road if mm else sc.graphs[RobotType.UGV]
             self._road_tree = cKDTree(full.positions)
-            self._road_obs = {rid: road_observability(spec, sc.grid, sc.terrain, sc.occlusion, full.positions)
+            self._road_obs = {rid: road_observability(spec, sc.grid, sc.occlusion, full.positions)
                               for rid, spec in sc.robots.items()}
         self._road_vis: dict[str, dict[int, bool]] = {rid: {} for rid in self.robots}
         self._hidden: dict[str, tuple[int, ...]] = {rid: () for rid in self.robots}  # as last reported

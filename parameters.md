@@ -148,7 +148,7 @@ split's shares map to the layers as ground only → `GROUND`, air only → `AERI
 | `ground_p` ($g$) | target class | 1 | per-look factor from the ground |
 | `viewpoint` | `SensorSpec` | UAV `air`, UGV `ground` | which rules below apply |
 | `layer_p()` ($p_l$) | `SensorSpec` | 1 on visible layers, 0 otherwise | the sensor's own per-look detection probability |
-| `ground_veg_occlusion` ($k$) | sensor | 0.3 | from the ground, the share of tree occlusion that still hides a look |
+| `ground_veg_occlusion` ($k$) | `SensorSpec` | 0.3 | from the ground, the share of tree occlusion that still hides a look |
 | recall $r_T$ | detector calibration | 0.9 (1 for robots that never sight falsely) | the detector's recall on the target |
 
 Rules by occluder type, with $o$ the occlusion degree:
@@ -181,10 +181,10 @@ over `hidden_max_degree`, set in calibration, or `valid` is false, or the VLM li
 From the ground a node is always made out unless the VLM lists it.
 
 **Builders.** `layer_fractions`, `detection_map`, `road_detection_map` and `road_observability` in
-`marsupial_search/interface/maps.py`. The simulator stores its occlusion as `canopy` (tree $o$),
-`canyon` (building $o = 1 - \min(1, 1/(2\,\text{canyon}))$) and a town mask, and its building split
-as `TargetVisibility.urban_roof` and `urban_open`; `sim.visibility.occlusion_map` and
-`sim.generator.target_class` convert them, and the simulator calls the same builders.
+`marsupial_search/interface/maps.py`. The simulator's generator draws tree cover (`canopy`) and
+street canyons (`canyon`), and `sim.visibility.occlusion_map` turns them into the scenario's
+occlusion map once (tree $o$ = canopy; building $o = 1 - \min(1, 1/(2\,\text{canyon}))$). Its target
+classes are `TARGET_CLASSES`, and $k$ is each sensor's `SensorSpec.ground_veg_occlusion`.
 
 ## Detector calibration placeholders
 

@@ -136,6 +136,9 @@ class SensorSpec:
     # Where it looks from: "air" or "ground" ("": ground for a UGV, air for a UAV); what that lets it
     # see is the environment's business (MissionSetup.detection)
     viewpoint: str = ""
+    # From the ground, the share k of a tree's occlusion degree o that still hides a look: a look sees
+    # past it with 1 - k o (parameters.md, Occlusion model). Unused from the air.
+    ground_veg_occlusion: float = 0.3
 
     def layer_p(self) -> np.ndarray:
         """Detection probability per look, per layer: shape (N_LAYERS,)."""
@@ -220,6 +223,10 @@ class SightingModel:
     high score likelier than a low one. With ``cue``, it weighs none: each sighting is only a place
     to check, from close up (by a robot that never sights wrongly), where such a robot can detect
     the target (``checkable``).
+
+    Its maps are derived, not supplied: ``decoys`` from the look-alike density and the robot's
+    detection map, ``false_alarms`` as the clutter plus ``decoys``
+    (:func:`marsupial_search.interface.maps.sighting_model`; parameters.md, *False-sighting model*).
     """
 
     false_alarms: np.ndarray  # (H, W): expected false sightings per m² per look

@@ -153,8 +153,10 @@ half × 0.7) instead of 50 %.
 the target and the roads is the simulator's ground truth, never shown to the robots: tree cover per cell
 (`canopy`: smooth noise over vegetation, `canopy_mean` 0.4; `road_canopy` 50 % of the trees
 round a road over it) and, in each town, the building height over street width (`canyon`,
-drawn from `urban_canyon`, 0.5 to 2). The layers then hold what hides the target for good,
-by target class (`TARGET_VISIBILITY` in the generator):
+drawn from `urban_canyon`, 0.5 to 2). The scenario holds them as the deployment's occlusion map
+(`Scenario.occlusion`: trees with degree = canopy, buildings with degree = the share of street floor
+a look from above misses; interfaces.md §1.1). The layers then hold what hides the target for good,
+by target class (`Scenario.target`, from `TARGET_CLASSES` in `marsupial_search/interface/inputs.py`):
 
 | | outside towns | in a town |
 |---|---|---|
@@ -199,7 +201,7 @@ flying high (the `air` viewpoint) mistakes things for the target: transient clut
 glint: `clutter_per_km2` per look, drawn afresh on every pass over a cell) and decoys (a parked car
 like the one sought, a rock like a hiker: `decoys_per_km2`, placed at random, so the next pass may
 well sight one again). Both are weighted per terrain by the target class
-(`TargetVisibility.clutter`: for a car, twice as many in town, a tenth in vegetation). Every air
+(`CLUTTER_WEIGHTS` in the generator: for a car, twice as many in town, a tenth in vegetation). Every air
 sighting, true or not, is off by Gaussian error `sighting_sigma_m` (15 m) per axis. Ground looks
 (the UGV, a UAV at street level) and the robots whose sighting ends the mission (`confirm_by`)
 never sight wrongly: they are the check. False sightings never end the mission, and they come

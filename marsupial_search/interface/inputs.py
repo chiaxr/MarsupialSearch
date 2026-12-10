@@ -90,7 +90,7 @@ def _target_class(name: str, air_p: float, building: VisibilitySplit) -> TargetC
 
 
 # The defaults (TODO.md §2, interfaces.md §1.1). tests/test_occlusion_equivalence.py checks that
-# they reproduce the simulator's TargetVisibility.
+# they reproduce the simulator's target classes before they moved here (commit c575387).
 TARGET_CLASSES: dict[str, TargetClassSpec] = {
     "car": _target_class("car", 1.0, GROUND_ONLY),  # on the street
     "hiker": _target_class("hiker", 0.8, VisibilitySplit(ground=0.8, air=0.2, both=0.0)),  # 20 % on roofs
