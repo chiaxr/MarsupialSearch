@@ -76,6 +76,7 @@ from marsupial_search.core import (
     Relay,
     Transmit,
     Undock,
+    register_payload_type,
 )
 
 from .common import dist
@@ -109,6 +110,7 @@ class BookingUavConfig(DockBookingConfig):
     trace_frontiers_m: float = 150.0
 
 
+@register_payload_type
 @dataclass(frozen=True)
 class Booking:
     """A UAV's request to land on the UGV, planned on route ``version``."""

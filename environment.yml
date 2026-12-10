@@ -5,6 +5,7 @@ dependencies:
   - python=3.12
   - numpy
   - scipy
+  - msgpack-python
   - matplotlib
   - pillow
   - pyyaml

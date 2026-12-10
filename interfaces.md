@@ -137,7 +137,35 @@ Each controller returns one command per step, or a motion command plus radio mes
 | `Hold` | Stop (UAV: hover) |
 | `Dock(ugv_id)` | UAV: land on the UGV (within tolerance, UGV stopped, dock free, at a rendezvous node) |
 | `Undock` | UAV: take off once the swap is done and the UGV is stopped |
-| `Transmit(topic, payload, to)` | Radio broadcast or unicast, no acknowledgement. The codec is swappable (msgpack, protobuf, ROS) |
+| `Transmit(topic, payload, to)` | Radio broadcast or unicast, no acknowledgement. Encoded with the radio codec (§3.1) |
+
+### 3.1 Radio messages
+
+**Wire format** (`MsgpackCodec`, `marsupial_search/core/radio.py`): one version byte (1), then
+[msgpack](https://msgpack.org). `None`, bool, int (64-bit), float (64-bit), str, bytes, lists and
+maps (str or int keys) are msgpack's own. The rest are msgpack extension types whose data is
+itself msgpack:
+
+| Ext code | Type | Data |
+|---|---|---|
+| 1 | tuple | array of the items |
+| 2 | numpy array | `[dtype, shape, bytes]`: numpy type string (`"<f4"`, `"<f8"`, `"<i8"`, `"\|b1"`), shape, C-order little-endian buffer |
+| 3 | registered dataclass | `[name, {field: value}]` |
+| 4 | registered enum | `[name, value]` |
+| 5 | numpy scalar | `[dtype, bytes]` |
+
+Registered types: `LocalBeliefUpdate`, `SightingEvent`, `RobotType`, `RobotMode`, `Layer` (core)
+and `Booking` (`controllers/dock_booking.py`). A policy that sends its own types registers them
+(`register_payload_type`). Anything else is refused on sending, and a receiver builds only
+registered types: a message cannot run code.
+
+**Topics** (`controllers/dock_booking.py`, `controllers/ugv_timed_route.py`):
+
+| Topic | From → to | Payload |
+|---|---|---|
+| `status` | every robot → all, every step | `type` (`"ugv"`/`"uav"`), `pos` (x, y), `mode` (`RobotMode` value), `energy`, `energy_fraction`, `visited` [node ids reached this step], `updates` [`LocalBeliefUpdate` this step], `sighting` (x, y) or `None` (the certain sighting), `done` bool, `clock` {robot: time} (relay versions held); optional: `map` (road changes: `blocked` [ids], `new_nodes` {id: (x, y)}, `new_edges` [(a, b)], `rendezvous` [ids]), `hidden` [ids], `relay` {robot: (time, status without `updates`, `visited`, `clock`, `relay`)}.<br>UAV adds `home` (UGV id), `phase`, `standby` (optional), `free` (x, y, time, spare energy) during a sortie.<br>UGV adds `stationary`, `holding` ({`uav`, `kind`} or `None`), and `plan` when it changed or every `relay_period_s`: route `version`, `cur`, `nodes`, `arrive`, `pin`, `last_land`, `queue` (accepted bookings), `takeoffs` {uav: (idx, time)}, `calls`, `lost`, `standby`, `free_from`, `busy`, and optionally `map`, `rv`, `handover`, `detour` (`TimedRouteUgv._plan_payload`) |
+| `book` | UAV → its UGV | `Booking`: `uav`, `plan_id`, `version`, `land_idx`, `t_land`, `e_land`, `slack_s`, `tour` |
+| `sync` | docked UAV → UGV, and UGV → UAV as the reply | `mass` (float32 `(N_LAYERS, H, W)`, what is left after looks), `sighting` (x, y) or `None`; optional `events` [`SightingEvent`], `checked` (float32, cue mode); the UGV's reply adds `ack` (the UAV's send time) |
 
 ---
 

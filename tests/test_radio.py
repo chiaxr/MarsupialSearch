@@ -4,12 +4,22 @@ import numpy as np
 import pytest
 
 from conftest import make_line_scenario
-from marsupial_search.core import EnergySpec, EventType, GoToPoint, MissionController, RobotSpec, RobotType, Transmit
+from marsupial_search.core import (
+    EnergySpec,
+    EventType,
+    GoToPoint,
+    MissionController,
+    RobotSpec,
+    RobotType,
+    Transmit,
+    register_payload_type,
+)
 from marsupial_search.sim import RadioConfig, SimConfig, Simulator
 
 
+@register_payload_type
 @dataclass
-class Claim:  # an algorithm-defined payload type
+class Claim:  # an algorithm-defined payload type, registered for the radio's codec
     node: int
     utility: float
 

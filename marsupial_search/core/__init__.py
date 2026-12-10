@@ -35,6 +35,12 @@ from .messages import (
     rendezvous_reach,
 )
 from .decentralized import DecentralizedTeam, RobotController, RobotControllerFactory
-from .radio import PayloadCodec, PickleCodec
+from .radio import MsgpackCodec, PayloadCodec, PayloadError, PickleCodec, payload_types, register_payload_type
 from .relay import Relay
 from .types import N_LAYERS, Layer, OcclusionType, RobotMode, RobotType, Terrain
+from .belief import SightingEvent
+
+# The core types robots send each other (interfaces.md §3); policies register their own.
+for _cls in (LocalBeliefUpdate, SightingEvent, RobotType, RobotMode, Layer):
+    register_payload_type(_cls)
+del _cls

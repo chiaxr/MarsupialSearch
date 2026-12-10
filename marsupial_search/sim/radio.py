@@ -22,7 +22,7 @@ from typing import Optional
 
 import numpy as np
 
-from marsupial_search.core import PayloadCodec, PickleCodec, RadioMessage, RobotType, Transmit
+from marsupial_search.core import MsgpackCodec, PayloadCodec, RadioMessage, RobotType, Transmit
 
 
 @dataclass
@@ -35,7 +35,7 @@ class RadioConfig:
     drop_prob: float = 0.0  # independent loss per (message, recipient)
     max_bytes_per_s: Optional[float] = None  # per-sender transmit budget
     max_payload_bytes: Optional[int] = None  # larger payloads are rejected
-    codec: PayloadCodec = field(default_factory=PickleCodec)
+    codec: PayloadCodec = field(default_factory=MsgpackCodec)
 
 
 _STAT_KEYS = ("radio_sent", "radio_bytes_sent", "radio_received", "radio_dropped_range", "radio_dropped_loss",

@@ -7,7 +7,7 @@ name = "marsupial_search"
 version = "0.1.0"
 description = "Marsupial search: one UGV carrying UAVs that share its dock"
 requires-python = ">=3.10"
-dependencies = ["numpy", "scipy"]
+dependencies = ["numpy", "scipy", "msgpack>=1.0"]
 
 [project.optional-dependencies]
 sim = ["matplotlib", "pillow", "pyyaml"]

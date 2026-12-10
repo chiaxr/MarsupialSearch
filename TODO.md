@@ -56,10 +56,12 @@ import it, and it must not import `sim`, `viz` or `realmap`.
 - [ ] **Message schemas for the online reports** (interfaces.md §2.1, `occlusion`): `OcclusionReport` (query:
   position or window, robot pose and viewpoint; per cell `degree`, `occlusion_type`, `valid`),
   plus whatever the target detector and road checker return.
-- [ ] **Radio payloads.** `core/radio.py` ships `PickleCodec`, which is unsafe across machines and
-  unversioned. Define schemas for the topics the policies use (`"status"`, `"book"`, `"sync"` in
-  `controllers/dock_booking.py:84`, and the UGV's sync ack in `ugv_timed_route.py`) and add a codec
-  for them (msgpack or protobuf). The `PayloadCodec` protocol already allows the swap.
+- [x] **Radio payloads.** `MsgpackCodec` in `core/radio.py` is the default (the simulator's too):
+  versioned msgpack with extension types for tuples, numpy arrays and scalars, and registered
+  dataclasses and enums (`register_payload_type`; `Booking` registers itself). Schemas for
+  `"status"`, `"book"` and `"sync"` are in interfaces.md §3.1. Tests: `tests/test_radio_codec.py`,
+  including real missions whose every message must decode as pickle's round trip does, types
+  included. `PickleCodec` stays for Python-only experiments. New dependency: `msgpack`.
 - [x] **Import-boundary test.** `IMPORT_BANS` in `tests/test_core_and_generator.py`: `core` and
   `controllers` cannot import `sim`, `viz`, `realmap`, matplotlib or `interface`; `interface`
   cannot import `sim`, `viz`, `realmap`, matplotlib or `controllers`. Relative imports are resolved.
@@ -273,9 +275,11 @@ a deployment knows what it is running with.
   targets, both teams: 40 missions each, under a minute)
   with `--out outputs/regression_after/<config>`, then
   `python scripts/regression_diff.py outputs/regression_baseline outputs/regression_after`; it
-  must report `identical`. The baseline, from commit c9e6faa, is in `outputs/regression_baseline/`
-  (git-ignored: local only). Two runs of it on the same code matched exactly (missions are
-  deterministic apart from wall-clock columns, which the diff skips).
+  must report `identical`. The baseline is in `outputs/regression_baseline/` (git-ignored: local
+  only). Two runs of it on the same code matched exactly (missions are deterministic apart from
+  wall-clock columns, which the diff skips). Recorded with the msgpack radio codec; the pickle-codec
+  one (commit c9e6faa) is kept in `outputs/regression_baseline_pickle/`: the two match except
+  for the radio byte columns (`--ignore 'radio_*bytes*'`), msgpack being 15 % smaller.
 - [ ] Defaults: a `SiteInputs` with every optional input missing builds a valid `MissionSetup`.
 - [ ] Validation: a split not summing to 1, a `degree` outside $[0, 1]$, an unknown occluder
   value or a negative prior are rejected.
