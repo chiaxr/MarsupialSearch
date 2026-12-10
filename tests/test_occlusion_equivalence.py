@@ -23,7 +23,8 @@ import dataclasses
 import numpy as np
 import pytest
 
-from marsupial_search.core import N_LAYERS, Layer, RobotType, Terrain
+from marsupial_search.core import N_LAYERS, Layer, OcclusionType, RobotType, Terrain
+from marsupial_search.interface import TARGET_CLASSES, OcclusionMap
 from marsupial_search.sim import SimConfig, generate_scenario
 from marsupial_search.sim.false_alarms import sights_wrongly
 from marsupial_search.sim.scenario_bases import small
@@ -32,17 +33,7 @@ from marsupial_search.sim.visibility import AIR, road_detection_map, viewpoint
 
 S, A, G = int(Layer.SHARED), int(Layer.AERIAL), int(Layer.GROUND)
 
-# Occluder types (interfaces.md §1.1). Plain ints until ``OcclusionType`` exists in core/types.py.
-TREE, BUILDING, OTHER = 0, 1, 2
-
-# The visibility split, per target class and occluder type: (ground, air, both), summing to 1
-# (TODO.md §2 defaults). Ground only -> GROUND layer, air only -> AERIAL, both -> SHARED.
-SPLIT = {
-    "car": {TREE: (1.0, 0.0, 0.0), BUILDING: (1.0, 0.0, 0.0), OTHER: (1.0, 0.0, 0.0)},
-    "hiker": {TREE: (1.0, 0.0, 0.0), BUILDING: (0.8, 0.2, 0.0), OTHER: (1.0, 0.0, 0.0)},
-    "building": {TREE: (1.0, 0.0, 0.0), BUILDING: (0.0, 0.0, 1.0), OTHER: (1.0, 0.0, 0.0)},
-}
-TARGET_FACTORS = {"car": (1.0, 1.0), "hiker": (0.8, 1.0), "building": (1.0, 1.0)}  # (air_p, ground_p)
+TREE, BUILDING, OTHER = (int(t) for t in OcclusionType)
 GROUND_VEG_OCCLUSION = 0.3  # k: a sensor's, the same for every ground viewpoint today
 
 
@@ -59,10 +50,11 @@ def convert(terrain: np.ndarray, canopy: np.ndarray, canyon: np.ndarray) -> tupl
 
 # ------------------------------------------------------- parameters.md rules
 def _split_maps(kind: np.ndarray, target: str) -> np.ndarray:
-    """(3, H, W): the split (ground, air, both) for each cell's occluder type."""
+    """(3, H, W): the split (ground, air, both) for each cell's occluder type, from the interface's
+    default target classes (so this also checks those defaults against the simulator)."""
     out = np.zeros((3,) + kind.shape)
-    for t, s in SPLIT[target].items():
-        out[:, kind == t] = np.asarray(s)[:, None]
+    for t, s in TARGET_CLASSES[target].split.items():
+        out[:, kind == t] = np.array([s.ground, s.air, s.both])[:, None]
     return out
 
 
@@ -91,7 +83,7 @@ def _v_ground(degree, kind, k):
 def _ref_detection(spec, degree, kind, target, recall):
     """(N_LAYERS, H, W). From the air: p a r on SHARED and AERIAL, times v_air on GROUND. From the
     ground: p_l g v_ground (AERIAL is 0 through the sensor's own ``layer_p``)."""
-    air_p, ground_p = TARGET_FACTORS[target]
+    air_p, ground_p = TARGET_CLASSES[target].air_p, TARGET_CLASSES[target].ground_p
     p = np.broadcast_to(spec.sensor.layer_p()[:, None, None], (N_LAYERS,) + degree.shape).copy()
     if viewpoint(spec) == AIR:
         p *= air_p * recall
@@ -158,12 +150,12 @@ def test_occlusion_model_reproduces_layers_detection_and_roads(seed, target, var
     occ = sc.occlusion
     # The rules use the generator's constants; fail loudly if they change.
     assert occ.ground_veg_occlusion == GROUND_VEG_OCCLUSION
-    assert (occ.air_p, occ.ground_p) == TARGET_FACTORS[target]
+    assert (occ.air_p, occ.ground_p) == (TARGET_CLASSES[target].air_p, TARGET_CLASSES[target].ground_p)
     # The conversion keeps one occluder per cell: the generator puts no trees in towns.
     town = sc.terrain == int(Terrain.URBAN)
     assert not occ.canopy[town].any()
     degree, kind = convert(sc.terrain, occ.canopy, occ.canyon)
-    assert ((degree >= 0) & (degree <= 1)).all()
+    OcclusionMap(degree, kind)  # a valid interface input
 
     np.testing.assert_allclose(_ref_layer_fractions(degree, kind, target), sc.layer_fractions, rtol=0, atol=1e-12)
 

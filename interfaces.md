@@ -8,7 +8,9 @@ Module interfaces for the marsupial robot team, both inter-module and inter-robo
   robot state from each robot's autonomy stack.
 - **Outputs** (§3): commands to each robot's autonomy stack, and radio messages between robots.
 
-The types are in `marsupial_search/core/messages.py`. Controller settings, and the models that turn
+The controller types are in `marsupial_search/core/messages.py`; the offline inputs of §1.1–1.2
+(occlusion map, visibility split, target class, detector calibration, site inputs) in
+`marsupial_search/interface/inputs.py`. Controller settings, and the models that turn
 these inputs into the planners' internal maps, are in [parameters.md](parameters.md).
 
 ```mermaid

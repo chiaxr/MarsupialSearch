@@ -33,6 +33,23 @@ class Layer(IntEnum):
 N_LAYERS = len(Layer)
 
 
+class OcclusionType(IntEnum):
+    """What occludes a cell (interfaces.md §1.1; one type per cell). Its degree ``o`` means, by type:
+
+    * ``TREE``: permanent, the share of the cell's ground under the canopy. Open ground is ``TREE``
+      with ``o = 0``;
+    * ``BUILDING``: per look, the share of the street floor a look from above misses;
+    * ``OTHER``: as ``TREE`` (bridges, awnings, tarps): nothing beneath it is seen from the air, and
+      it hides nothing from the ground.
+
+    How each turns into layers and detection probabilities: parameters.md, *Occlusion model*.
+    """
+
+    TREE = 0
+    BUILDING = 1
+    OTHER = 2
+
+
 class RobotMode(str, Enum):
     ACTIVE = "active"  # UGV: driving or parked. UAV: airborne.
     DOCKING = "docking"  # UAV landing on a stationary UGV

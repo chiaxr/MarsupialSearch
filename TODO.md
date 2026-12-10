@@ -19,7 +19,11 @@ map tools, perception, localisation, the dock, the radio) and the controller typ
 `marsupial_search/core/messages.py`. It depends on `core` only. `core` and `controllers` must not
 import it, and it must not import `sim`, `viz` or `realmap`.
 
-- [ ] **Input types** (what collaborators supply, matching interfaces.md §1):
+- [x] **Input types** (what collaborators supply, matching interfaces.md §1): in
+  `marsupial_search/interface/inputs.py`, each validating itself on construction
+  (`tests/test_interface.py`), with the default target classes in `TARGET_CLASSES` (checked
+  against the simulator by `tests/test_occlusion_equivalence.py`). `DetectorCalibration.recall`
+  is derived from the scores, not a field; `clutter_per_m2` is one rate or a per-cell map (§9).
   - `OcclusionMap`: `degree` `(H, W)` float in $[0, 1]$, `occlusion_type` `(H, W)` enum
     `OcclusionType {TREE, BUILDING, OTHER}`. Put the enum in `core/types.py` next to `Layer`.
   - `VisibilitySplit`: per target class and occluder type, `(ground, air, both)` summing to 1.
@@ -51,9 +55,9 @@ import it, and it must not import `sim`, `viz` or `realmap`.
   unversioned. Define schemas for the topics the policies use (`"status"`, `"book"`, `"sync"` in
   `controllers/dock_booking.py:84`, and the UGV's sync ack in `ugv_timed_route.py`) and add a codec
   for them (msgpack or protobuf). The `PayloadCodec` protocol already allows the swap.
-- [ ] **Import-boundary test.** Extend `tests/test_core_and_generator.py:18` (it bans `sim`, `viz`,
-  matplotlib) so `core` and `controllers` also cannot import `realmap` or the new package, and the
-  new package cannot import `sim`, `viz` or `realmap`.
+- [x] **Import-boundary test.** `IMPORT_BANS` in `tests/test_core_and_generator.py`: `core` and
+  `controllers` cannot import `sim`, `viz`, `realmap`, matplotlib or `interface`; `interface`
+  cannot import `sim`, `viz`, `realmap`, matplotlib or `controllers`. Relative imports are resolved.
 
 ## 2. Occlusion map and visibility split in the code
 

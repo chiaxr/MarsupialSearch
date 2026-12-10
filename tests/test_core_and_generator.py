@@ -13,21 +13,52 @@ from marsupial_search.sim.scenario_bases import small
 ROOT = pathlib.Path(__file__).resolve().parents[1] / "marsupial_search"
 
 
-@pytest.mark.parametrize("package", ["core", "controllers"])
-def test_portable_packages_do_not_import_sim(package):
-    banned = ("marsupial_search.sim", "marsupial_search.viz", "matplotlib")
-    for path in (ROOT / package).rglob("*.py"):
-        tree = ast.parse(path.read_text())
-        for node in ast.walk(tree):
-            names = []
-            if isinstance(node, ast.Import):
-                names = [a.name for a in node.names]
-            elif isinstance(node, ast.ImportFrom):
-                names = [node.module or ""]
-                if node.level and package == "controllers" and (node.module or "").startswith("sim"):
-                    names = ["marsupial_search.sim"]
-            for n in names:
-                assert not n.startswith(banned), f"{path.name} imports {n}"
+def _imported_modules(path: pathlib.Path, root: pathlib.Path = ROOT) -> list[str]:
+    """Every module a source file imports, relative imports resolved to absolute names
+    (``from .. import sim`` counts as ``marsupial_search.sim``)."""
+    package = list(path.relative_to(root.parent).with_suffix("").parts[:-1])
+    names = []
+    for node in ast.walk(ast.parse(path.read_text())):
+        if isinstance(node, ast.Import):
+            names += [a.name for a in node.names]
+        elif isinstance(node, ast.ImportFrom):
+            base = node.module or ""
+            if node.level:
+                parent = ".".join(package[:len(package) - node.level + 1])
+                base = f"{parent}.{base}" if base else parent
+            names.append(base)
+            if not node.module:  # from <package> import <module>
+                names += [f"{base}.{a.name}" for a in node.names]
+    return names
+
+
+_PORTABLE_BANS = ("marsupial_search.sim", "marsupial_search.viz", "marsupial_search.realmap", "matplotlib")
+# Per package: the modules it must not import. core and controllers run on the robots; the interface
+# layer sits between them and the outside world, and depends on core only.
+IMPORT_BANS = {
+    "core": _PORTABLE_BANS + ("marsupial_search.interface", "marsupial_search.controllers"),
+    "controllers": _PORTABLE_BANS + ("marsupial_search.interface",),
+    "interface": _PORTABLE_BANS + ("marsupial_search.controllers",),
+}
+
+
+@pytest.mark.parametrize("package", sorted(IMPORT_BANS))
+def test_portable_packages_respect_import_boundaries(package):
+    banned = IMPORT_BANS[package]
+    files = list((ROOT / package).rglob("*.py"))
+    assert files, f"no package {package}"
+    for path in files:
+        for n in _imported_modules(path):
+            assert not any(n == b or n.startswith(b + ".") for b in banned), \
+                f"{path.relative_to(ROOT)} imports {n}"
+
+
+def test_import_boundary_check_resolves_relative_imports(tmp_path):
+    pkg = tmp_path / "marsupial_search" / "controllers"
+    pkg.mkdir(parents=True)
+    (pkg / "x.py").write_text("from ..sim import generator\nfrom .. import viz\nfrom .common import a\n")
+    assert _imported_modules(pkg / "x.py", tmp_path / "marsupial_search") == [
+        "marsupial_search.sim", "marsupial_search", "marsupial_search.viz", "marsupial_search.controllers.common"]
 
 
 def test_graph_searches():
